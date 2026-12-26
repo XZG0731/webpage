@@ -7,10 +7,13 @@
     "dev": "vite",
     "build": "run-p type-check \"build-only {@}\" --",
     "preview": "vite preview",
+    "monitor": "node server/monitor-server.ts",
     "build-only": "vite build",
     "type-check": "vue-tsc --build"
   },
   "dependencies": {
+    "lucide-vue-next": "^0.577.0",
+    "simple-icons": "^16.41.0",
     "vue": "^3.5.47"
   },
   "devDependencies": {

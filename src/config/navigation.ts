@@ -1,0 +1,163 @@
+import type { Component } from 'vue'
+import {
+  BookOpenText,
+  Boxes,
+  Code2,
+  Gamepad2,
+  Gauge,
+  Images,
+  Palette,
+  Sparkles,
+} from 'lucide-vue-next'
+import {
+  siBehance,
+  siBilibili,
+  siDouban,
+  siDribbble,
+  siFigma,
+  siGithub,
+  siMdnwebdocs,
+  siQq,
+  siSinaweibo,
+  siStackoverflow,
+  siSteam,
+  siTaobao,
+  siUnsplash,
+  siVuedotjs,
+  siYoutube,
+  siZhihu,
+} from 'simple-icons'
+import type { SimpleIcon } from 'simple-icons'
+
+import commonBackground from '@/assets/navigation/common.webp'
+import designBackground from '@/assets/navigation/design.webp'
+import developmentBackground from '@/assets/navigation/development.webp'
+import entertainmentBackground from '@/assets/navigation/entertainment.webp'
+import servicesBackground from '@/assets/navigation/services.webp'
+
+export interface NavLink {
+  name: string
+  url: string
+  /** 留空时会自动显示 Lucide 的地球图标。 */
+  icon?: SimpleIcon
+  /** 站内服务等非品牌链接使用 Lucide 图标。 */
+  lucideIcon?: Component
+  /** 可选说明，替代网址作为第二行文字。 */
+  hint?: string
+}
+
+export interface NavCategory {
+  id: string
+  title: string
+  englishTitle: string
+  description: string
+  icon: Component
+  background: string
+  links: NavLink[]
+}
+
+export interface SearchProvider {
+  id: 'google' | 'bing' | 'baidu'
+  name: string
+  searchUrl: string
+}
+
+/** 搜索服务。调整顺序会同步改变顶部切换按钮的顺序。 */
+export const searchProviders: readonly SearchProvider[] = [
+  { id: 'google', name: 'Google', searchUrl: 'https://www.google.com/search?q=' },
+  { id: 'bing', name: 'Bing', searchUrl: 'https://www.bing.com/search?q=' },
+  { id: 'baidu', name: '百度', searchUrl: 'https://www.baidu.com/s?wd=' },
+]
+
+export const defaultSearchProviderId: SearchProvider['id'] = 'google'
+
+/**
+ * 个人导航数据。
+ *
+ * 增删链接时只需编辑下面对应分类的 links 数组：
+ *   { name: '显示名称', url: '完整网址', icon: siGithub }
+ * 站内链接可用 lucideIcon 指定 Lucide 图标，并用 hint 补充说明。
+ * icon / lucideIcon 可省略；分类、图标和背景图也从这里统一调整。
+ */
+export const navCategories: readonly NavCategory[] = [
+  {
+    id: 'common',
+    title: '常用',
+    englishTitle: 'Everyday',
+    description: '每天都会打开的几个地方。',
+    icon: Sparkles,
+    background: commonBackground,
+    links: [
+      { name: '知乎', url: 'https://www.zhihu.com/', icon: siZhihu },
+      { name: '豆瓣', url: 'https://www.douban.com/', icon: siDouban },
+      { name: '微博', url: 'https://weibo.com/', icon: siSinaweibo },
+      { name: '淘宝', url: 'https://www.taobao.com/', icon: siTaobao },
+    ],
+  },
+  {
+    id: 'development',
+    title: '开发',
+    englishTitle: 'Development',
+    description: '写代码、查文档的日常工具。',
+    icon: Code2,
+    background: developmentBackground,
+    links: [
+      { name: 'GitHub', url: 'https://github.com/', icon: siGithub },
+      { name: 'MDN Web Docs', url: 'https://developer.mozilla.org/zh-CN/', icon: siMdnwebdocs },
+      { name: 'Stack Overflow', url: 'https://stackoverflow.com/', icon: siStackoverflow },
+      { name: 'Vue.js', url: 'https://cn.vuejs.org/', icon: siVuedotjs },
+    ],
+  },
+  {
+    id: 'design',
+    title: '设计',
+    englishTitle: 'Design',
+    description: '收集灵感与免费素材。',
+    icon: Palette,
+    background: designBackground,
+    links: [
+      { name: 'Figma', url: 'https://www.figma.com/', icon: siFigma },
+      { name: 'Dribbble', url: 'https://dribbble.com/', icon: siDribbble },
+      { name: 'Behance', url: 'https://www.behance.net/', icon: siBehance },
+      { name: 'Unsplash', url: 'https://unsplash.com/', icon: siUnsplash },
+    ],
+  },
+  {
+    id: 'entertainment',
+    title: '娱乐',
+    englishTitle: 'Entertainment',
+    description: '忙里偷闲，放松一下。',
+    icon: Gamepad2,
+    background: entertainmentBackground,
+    links: [
+      { name: '哔哩哔哩', url: 'https://www.bilibili.com/', icon: siBilibili },
+      { name: 'YouTube', url: 'https://www.youtube.com/', icon: siYoutube },
+      { name: 'QQ音乐', url: 'https://y.qq.com/', icon: siQq },
+      { name: 'Steam', url: 'https://store.steampowered.com/', icon: siSteam },
+    ],
+  },
+  {
+    id: 'services',
+    title: '本站服务',
+    englishTitle: 'Site Services',
+    description: '这个站点能为你做什么。',
+    icon: Boxes,
+    background: servicesBackground,
+    links: [
+      { name: '影像相册', url: '#/', lucideIcon: Images, hint: '五幅全屏影像与专属配乐' },
+      { name: '状态监控', url: '#/monitor', lucideIcon: Gauge, hint: 'Linux 服务器 · 实时性能指标' },
+      {
+        name: '使用说明',
+        url: 'https://github.com/XZG0731/webpage#readme',
+        lucideIcon: BookOpenText,
+        hint: '本地运行与部署文档',
+      },
+      {
+        name: '项目源码',
+        url: 'https://github.com/XZG0731/webpage',
+        icon: siGithub,
+        hint: 'GitHub 仓库',
+      },
+    ],
+  },
+]
