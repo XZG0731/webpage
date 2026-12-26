@@ -43,5 +43,5 @@ src/
 
 - 设计 / 交互参考：[CodePen — Advanced Hover Expand Gallery](https://codepen.io/mr-zouraiz123/pen/BypVpVB)
 - 作者公开源码：[zouraiz523/Advanced-Hover-Expand-Gallery](https://github.com/zouraiz523/Advanced-Hover-Expand-Gallery)
-- 图片：前四张为原作品使用的 [Unsplash](https://unsplash.com/license) 照片；第五张「Dare」为 [Michael Jordan](https://commons.wikimedia.org/wiki/File:Michael_Jordan.jpg)，摄影：Joshua Massel，[CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/)，已缩放并转换为 WebP。
+- 图片：前四张为原作品使用的 [Unsplash](https://unsplash.com/license) 照片；第五张「Dare」使用项目内的 `img.webp`（由 `img.png` 无损转换）。
 - 所有图片均已本地化到 `src/assets/gallery/`，页面运行时不请求外部图床。

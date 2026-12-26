@@ -2,7 +2,7 @@ import relaxImage from '@/assets/gallery/01-relax.webp'
 import exploreImage from '@/assets/gallery/02-explore.webp'
 import travelImage from '@/assets/gallery/03-travel.webp'
 import achieveImage from '@/assets/gallery/04-achieve.webp'
-import dareImage from '@/assets/gallery/05-dare.webp'
+import imgImage from '@/assets/gallery/05-sports.webp'
 
 export interface GalleryItem {
   id: string
@@ -46,6 +46,6 @@ export const galleryItems: readonly GalleryItem[] = [
     eyebrow: 'Courage',
     title: 'Dare',
     description: 'Take risks, embrace opportunities and grow beyond limits.',
-    image: dareImage,
+    image: imgImage,
   },
 ]
