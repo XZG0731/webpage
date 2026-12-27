@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import GalleryPanel from '@/components/GalleryPanel.vue'
+import ThemeEffectCanvas from '@/components/ThemeEffectCanvas.vue'
 import { useDevice } from '@/composables/useDevice'
 import { galleryItems, type GalleryItem } from '@/data/gallery'
 
@@ -99,27 +100,6 @@ function waitForPaint() {
   })
 }
 
-async function waitForNavigationAssets() {
-  const images = Array.from(
-    document.querySelectorAll<HTMLImageElement>('.nav-categories .category-card__image'),
-  )
-  if (images.length === 0) return
-
-  const decoded = Promise.all(
-    images.map((image) =>
-      image.decode().catch(() => {
-        // A missing decorative image should not block the page transition.
-      }),
-    ),
-  )
-  await Promise.race([
-    decoded,
-    new Promise<void>((resolve) => {
-      window.setTimeout(resolve, 1200)
-    }),
-  ])
-}
-
 function commitDestinationView(targetView: AppView, targetHash: string) {
   window.location.hash = targetHash
   currentView.value = targetView
@@ -133,20 +113,12 @@ async function openDestination(panelIndex: number, targetView: AppView, targetHa
   if (!item || currentView.value !== 'gallery' || guideTransitionOpen) return
 
   const sourcePanel = document.querySelectorAll<HTMLElement>('.gallery-panel')[panelIndex]
-  const sourceImage = sourcePanel?.querySelector<HTMLImageElement>('.gallery-panel__image')
   const rect = sourcePanel?.getBoundingClientRect()
   const reduceMotion =
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-  if (
-    isMobile.value ||
-    !rect ||
-    !sourceImage ||
-    !sourceImage.naturalWidth ||
-    !sourceImage.naturalHeight ||
-    reduceMotion
-  ) {
+  if (isMobile.value || !rect || reduceMotion) {
     commitDestinationView(targetView, targetHash)
     return
   }
@@ -184,26 +156,12 @@ async function openDestination(panelIndex: number, targetView: AppView, targetHa
     return
   }
 
-  // Match the guide image's cover crop inside the clicked panel, then grow
-  // from that exact geometry using a clip-path + transform compositor layer.
-  const imageRect = sourceImage.getBoundingClientRect()
-  const imageScale = rect.width > 0 ? imageRect.width / rect.width : 1
-  const naturalWidth = sourceImage.naturalWidth
-  const naturalHeight = sourceImage.naturalHeight
-  const sourceCoverScale = Math.max(rect.width / naturalWidth, rect.height / naturalHeight)
-  const viewportCoverScale = Math.max(fullRect.width / naturalWidth, fullRect.height / naturalHeight)
-  const startScale = (sourceCoverScale * imageScale) / viewportCoverScale
-  const offsetX = imageRect.left + imageRect.width / 2 - (fullRect.left + fullRect.width / 2)
-  const offsetY = imageRect.top + imageRect.height / 2 - (fullRect.top + fullRect.height / 2)
-  const startTransform = `translate3d(${offsetX}px, ${offsetY}px, 0) scale(${startScale})`
-  const endTransform = 'translate3d(0px, 0px, 0px) scale(1.02)'
   const startClip = `inset(${rect.top - fullRect.top}px ${fullRect.right - rect.right}px ${fullRect.bottom - rect.bottom}px ${rect.left - fullRect.left}px)`
   const endClip = 'inset(0px 0px 0px 0px)'
 
   guideLaunching.value = true
   portal.style.clipPath = startClip
   portal.style.opacity = '0'
-  portalImage.style.transform = startTransform
 
   const expansion = portal.animate(
     [
@@ -220,7 +178,7 @@ async function openDestination(panelIndex: number, targetView: AppView, targetHa
   guideAnimations.push(expansion)
 
   const imageZoom = portalImage.animate(
-    [{ transform: startTransform }, { transform: endTransform }],
+    [{ transform: 'scale(1.06)' }, { transform: 'scale(1.01)' }],
     {
       duration: 520,
       easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
@@ -239,17 +197,13 @@ async function openDestination(panelIndex: number, targetView: AppView, targetHa
 
   portal.style.clipPath = endClip
   portal.style.opacity = '1'
-  portalImage.style.transform = endTransform
+  portalImage.style.transform = 'scale(1.01)'
   expansion.cancel()
   imageZoom.cancel()
   guideAnimations = guideAnimations.filter(
     (animation) => animation !== expansion && animation !== imageZoom,
   )
 
-  // Fade a solid veil over the enlarged image first. It is much cheaper to
-  // composite than fading the textured image while the blurred navigation page
-  // is underneath. The veil is the exact page background colour, so the next
-  // step is a seamless dark-to-page reveal.
   const dipToDark = portalVeil.animate([{ opacity: 0 }, { opacity: 1 }], {
     duration: 180,
     easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
@@ -276,9 +230,6 @@ async function openDestination(panelIndex: number, targetView: AppView, targetHa
 
   commitDestinationView(targetView, targetHash)
   await nextTick()
-  if (targetView === 'guide') {
-    await waitForNavigationAssets()
-  }
   await waitForPaint()
   await waitForPaint()
 
@@ -359,7 +310,7 @@ onBeforeUnmount(() => {
         <div
           :key="displayedIndex"
           class="gallery-backdrop__image"
-          :style="{ backgroundImage: `url(${displayedItem.image})` }"
+          :style="{ background: displayedItem.backdropGradient }"
         />
       </Transition>
       <div class="gallery-backdrop__veil" />
@@ -378,7 +329,7 @@ onBeforeUnmount(() => {
         :eyebrow="item.eyebrow"
         :title="item.title"
         :description="item.description"
-        :image="item.image"
+        :effect-theme="item.effectTheme"
         :is-open="displayedIndex === index"
         :is-selected="selectedIndex === index"
         @select="selectPanel"
@@ -396,7 +347,7 @@ onBeforeUnmount(() => {
     class="guide-portal"
     aria-hidden="true"
   >
-    <img class="guide-portal__image" :src="portalItem.image" alt="" draggable="false" />
+    <ThemeEffectCanvas class="guide-portal__image" :theme="portalItem.effectTheme" :active="true" />
     <span class="guide-portal__overlay" />
     <span class="guide-portal__veil" />
   </div>

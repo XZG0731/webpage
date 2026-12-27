@@ -1,15 +1,12 @@
-import relaxImage from '@/assets/gallery/01-relax.webp'
-import technologyImage from '@/assets/gallery/02-technology.webp'
-import travelImage from '@/assets/gallery/03-guide.webp'
-import historyImage from '@/assets/gallery/04-history.webp'
-import imgImage from '@/assets/gallery/05-sports.webp'
+import type { EffectTheme } from '@/components/ThemeEffectCanvas.vue'
 
 export interface GalleryItem {
   id: string
   eyebrow: string
   title: string
   description: string
-  image: string
+  effectTheme: EffectTheme
+  backdropGradient: string
   destination?: string
 }
 
@@ -19,21 +16,27 @@ export const galleryItems: readonly GalleryItem[] = [
     eyebrow: 'Nature',
     title: 'Relax',
     description: 'Escape into peaceful forests and enjoy the calm beauty of nature.',
-    image: relaxImage,
+    effectTheme: 'nature',
+    backdropGradient:
+      'radial-gradient(circle at 30% 25%, rgba(34, 240, 178, 0.28), transparent 55%), linear-gradient(160deg, #031412 0%, #072b26 52%, #041411 100%)',
   },
   {
     id: 'technology',
     eyebrow: 'Innovation',
     title: 'Technology',
     description: 'Step into the age of autonomous robotics, precision mechanics, and future engineering.',
-    image: technologyImage,
+    effectTheme: 'technology',
+    backdropGradient:
+      'radial-gradient(circle at 50% 40%, rgba(56, 189, 248, 0.3), transparent 55%), linear-gradient(160deg, #020817 0%, #081a3d 52%, #030a18 100%)',
   },
   {
     id: 'journey',
     eyebrow: 'Journey',
     title: 'Travel',
     description: 'Create unforgettable memories in beautiful destinations.',
-    image: travelImage,
+    effectTheme: 'journey',
+    backdropGradient:
+      'radial-gradient(circle at 50% 80%, rgba(251, 191, 114, 0.26), transparent 55%), linear-gradient(160deg, #07091a 0%, #151c42 52%, #241b38 100%)',
     destination: '#/guide',
   },
   {
@@ -41,7 +44,9 @@ export const galleryItems: readonly GalleryItem[] = [
     eyebrow: 'Heritage',
     title: 'History',
     description: 'Walk through timeless monuments and stories shaped across the centuries.',
-    image: historyImage,
+    effectTheme: 'history',
+    backdropGradient:
+      'radial-gradient(circle at 50% 42%, rgba(245, 166, 56, 0.28), transparent 55%), linear-gradient(160deg, #0f0805 0%, #26160a 52%, #120a05 100%)',
     destination: '#/history',
   },
   {
@@ -49,6 +54,8 @@ export const galleryItems: readonly GalleryItem[] = [
     eyebrow: 'Courage',
     title: 'Dare',
     description: 'Take risks, embrace opportunities and grow beyond limits.',
-    image: imgImage,
+    effectTheme: 'courage',
+    backdropGradient:
+      'radial-gradient(circle at 50% 50%, rgba(255, 86, 54, 0.3), transparent 55%), linear-gradient(160deg, #140408 0%, #330b14 52%, #180508 100%)',
   },
 ]

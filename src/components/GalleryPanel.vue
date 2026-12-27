@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import ThemeEffectCanvas, { type EffectTheme } from '@/components/ThemeEffectCanvas.vue'
 
 const props = defineProps<{
   index: number
@@ -7,7 +8,7 @@ const props = defineProps<{
   eyebrow: string
   title: string
   description: string
-  image: string
+  effectTheme: EffectTheme
   isOpen: boolean
   isSelected: boolean
 }>()
@@ -24,6 +25,8 @@ const accessibleLabel = computed(
 
 const panelElement = ref<HTMLButtonElement | null>(null)
 const parallaxElement = ref<HTMLSpanElement | null>(null)
+const pointerNormX = ref(0)
+const pointerNormY = ref(0)
 let lastPointer: { x: number; y: number } | null = null
 let lightResizeObserver: ResizeObserver | undefined
 
@@ -100,6 +103,8 @@ function updateParallaxTarget(clientX: number, clientY: number) {
 
   const normX = Math.max(-1, Math.min(1, ((clientX - bounds.left) / bounds.width - 0.5) * 2))
   const normY = Math.max(-1, Math.min(1, ((clientY - bounds.top) / bounds.height - 0.5) * 2))
+  pointerNormX.value = normX
+  pointerNormY.value = normY
   const maxX = Math.min(20, bounds.width * 0.026)
   const maxY = Math.min(14, bounds.height * 0.02)
 
@@ -109,6 +114,8 @@ function updateParallaxTarget(clientX: number, clientY: number) {
 }
 
 function resetParallaxTarget() {
+  pointerNormX.value = 0
+  pointerNormY.value = 0
   parallaxTargetX = 0
   parallaxTargetY = 0
   scheduleParallax()
@@ -240,14 +247,12 @@ onBeforeUnmount(() => {
   >
     <span class="gallery-panel__stage" aria-hidden="true">
       <span ref="parallaxElement" class="gallery-panel__parallax">
-        <img
+        <ThemeEffectCanvas
           class="gallery-panel__image"
-          :src="image"
-          alt=""
-          draggable="false"
-          decoding="async"
-          :loading="index === 0 ? 'eager' : 'lazy'"
-          :fetchpriority="index === 0 ? 'high' : 'low'"
+          :theme="effectTheme"
+          :active="isOpen"
+          :pointer-x="pointerNormX"
+          :pointer-y="pointerNormY"
         />
       </span>
     </span>
@@ -331,14 +336,9 @@ onBeforeUnmount(() => {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: center;
   pointer-events: none;
   user-select: none;
   backface-visibility: hidden;
-  will-change: transform;
-  animation: gallery-ken-burns var(--kb-duration, 20s) ease-in-out var(--kb-delay, 0s) infinite
-    alternate;
 }
 
 @keyframes gallery-ken-burns {

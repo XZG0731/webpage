@@ -28,12 +28,7 @@ import {
   siZhihu,
 } from 'simple-icons'
 import type { SimpleIcon } from 'simple-icons'
-
-import commonBackground from '@/assets/navigation/common.webp'
-import designBackground from '@/assets/navigation/design.webp'
-import developmentBackground from '@/assets/navigation/development.webp'
-import entertainmentBackground from '@/assets/navigation/entertainment.webp'
-import servicesBackground from '@/assets/navigation/services.webp'
+import type { EffectTheme } from '@/components/ThemeEffectCanvas.vue'
 
 export interface NavLink {
   name: string
@@ -52,7 +47,8 @@ export interface NavCategory {
   englishTitle: string
   description: string
   icon: Component
-  background: string
+  effectTheme: EffectTheme
+  backdropGradient: string
   links: NavLink[]
 }
 
@@ -86,7 +82,9 @@ export const navCategories: readonly NavCategory[] = [
     englishTitle: 'Everyday',
     description: '每天都会打开的几个地方。',
     icon: Sparkles,
-    background: commonBackground,
+    effectTheme: 'common',
+    backdropGradient:
+      'radial-gradient(circle at 72% 28%, rgba(251, 146, 60, 0.28), transparent 55%), linear-gradient(155deg, #16111c 0%, #2b1d2e 55%, #181118 100%)',
     links: [
       { name: '知乎', url: 'https://www.zhihu.com/', icon: siZhihu },
       { name: '豆瓣', url: 'https://www.douban.com/', icon: siDouban },
@@ -100,7 +98,9 @@ export const navCategories: readonly NavCategory[] = [
     englishTitle: 'Development',
     description: '写代码、查文档的日常工具。',
     icon: Code2,
-    background: developmentBackground,
+    effectTheme: 'development',
+    backdropGradient:
+      'radial-gradient(circle at 50% 45%, rgba(20, 184, 166, 0.26), transparent 55%), linear-gradient(155deg, #031214 0%, #072229 55%, #041017 100%)',
     links: [
       { name: 'GitHub', url: 'https://github.com/', icon: siGithub },
       { name: 'MDN Web Docs', url: 'https://developer.mozilla.org/zh-CN/', icon: siMdnwebdocs },
@@ -114,7 +114,9 @@ export const navCategories: readonly NavCategory[] = [
     englishTitle: 'Design',
     description: '收集灵感与免费素材。',
     icon: Palette,
-    background: designBackground,
+    effectTheme: 'design',
+    backdropGradient:
+      'radial-gradient(circle at 60% 45%, rgba(168, 85, 247, 0.3), transparent 55%), linear-gradient(155deg, #110a24 0%, #1e113a 55%, #0f091f 100%)',
     links: [
       { name: 'Figma', url: 'https://www.figma.com/', icon: siFigma },
       { name: 'Dribbble', url: 'https://dribbble.com/', icon: siDribbble },
@@ -128,7 +130,9 @@ export const navCategories: readonly NavCategory[] = [
     englishTitle: 'Entertainment',
     description: '忙里偷闲，放松一下。',
     icon: Gamepad2,
-    background: entertainmentBackground,
+    effectTheme: 'entertainment',
+    backdropGradient:
+      'radial-gradient(circle at 50% 40%, rgba(217, 70, 239, 0.28), transparent 55%), linear-gradient(155deg, #0d061c 0%, #1d0b36 55%, #120721 100%)',
     links: [
       { name: '哔哩哔哩', url: 'https://www.bilibili.com/', icon: siBilibili },
       { name: 'YouTube', url: 'https://www.youtube.com/', icon: siYoutube },
@@ -142,7 +146,9 @@ export const navCategories: readonly NavCategory[] = [
     englishTitle: 'Site Services',
     description: '这个站点能为你做什么。',
     icon: Boxes,
-    background: servicesBackground,
+    effectTheme: 'services',
+    backdropGradient:
+      'radial-gradient(circle at 50% 50%, rgba(59, 130, 246, 0.26), transparent 55%), linear-gradient(155deg, #05101b 0%, #0b1e33 55%, #061220 100%)',
     links: [
       { name: '影像相册', url: '#/', lucideIcon: Images, hint: '五幅全屏影像与专属配乐' },
       { name: '状态监控', url: '#/monitor', lucideIcon: Gauge, hint: 'Linux 服务器 · 实时性能指标' },

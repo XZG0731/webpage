@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Search,
 } from 'lucide-vue-next'
+import ThemeEffectCanvas from '@/components/ThemeEffectCanvas.vue'
 import {
   defaultSearchProviderId,
   navCategories,
@@ -269,7 +270,7 @@ onBeforeUnmount(() => {
         <div
           :key="activeCategory.id"
           class="nav-backdrop__slide"
-          :style="{ backgroundImage: `url(${activeCategory.background})` }"
+          :style="{ background: activeCategory.backdropGradient }"
         />
       </Transition>
       <div class="nav-backdrop__veil" />
@@ -449,12 +450,10 @@ onBeforeUnmount(() => {
             :class="{ 'is-active': activeIndex === index }"
             @pointermove="handleCategoryHover(index, $event)"
           >
-            <img
+            <ThemeEffectCanvas
               class="category-card__image"
-              :src="category.background"
-              alt=""
-              draggable="false"
-              decoding="async"
+              :theme="category.effectTheme"
+              :active="activeIndex === index"
             />
             <div class="category-card__scrim" aria-hidden="true" />
 

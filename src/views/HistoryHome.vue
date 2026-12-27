@@ -13,7 +13,6 @@ import {
   VolumeX,
   X,
 } from 'lucide-vue-next'
-import historyBackdrop from '@/assets/gallery/04-history.webp'
 import HistoryResourcesBar from '@/components/HistoryResourcesBar.vue'
 import WorldHistoryGlobe from '@/components/WorldHistoryGlobe.vue'
 import { useEraAudio } from '@/composables/useEraAudio'
@@ -341,7 +340,7 @@ onBeforeUnmount(() => {
     <div class="history-backdrop" aria-hidden="true">
       <div
         class="history-backdrop__photo"
-        :style="{ backgroundImage: `url(${historyBackdrop})` }"
+        style="background: radial-gradient(circle at 50% 35%, rgba(245, 166, 56, 0.24), transparent 60%), linear-gradient(160deg, #0f0805 0%, #24150a 52%, #120a05 100%)"
       />
       <div class="history-backdrop__stars" />
       <div class="history-backdrop__glow history-backdrop__glow--top" />
