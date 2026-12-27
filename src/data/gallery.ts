@@ -1,7 +1,7 @@
 import relaxImage from '@/assets/gallery/01-relax.webp'
-import exploreImage from '@/assets/gallery/02-explore.webp'
+import technologyImage from '@/assets/gallery/02-technology.jpg'
 import travelImage from '@/assets/gallery/03-guide.webp'
-import achieveImage from '@/assets/gallery/04-achieve.webp'
+import historyImage from '@/assets/gallery/04-history.jpg'
 import imgImage from '@/assets/gallery/05-sports.webp'
 
 export interface GalleryItem {
@@ -22,11 +22,11 @@ export const galleryItems: readonly GalleryItem[] = [
     image: relaxImage,
   },
   {
-    id: 'adventure',
-    eyebrow: 'Adventure',
-    title: 'Explore',
-    description: 'Discover new places, cultures and experiences around the world.',
-    image: exploreImage,
+    id: 'technology',
+    eyebrow: 'Innovation',
+    title: 'Technology',
+    description: 'Step into the age of autonomous robotics, precision mechanics, and future engineering.',
+    image: technologyImage,
   },
   {
     id: 'journey',
@@ -37,11 +37,12 @@ export const galleryItems: readonly GalleryItem[] = [
     destination: '#/guide',
   },
   {
-    id: 'success',
-    eyebrow: 'Success',
-    title: 'Achieve',
-    description: 'Turn your goals into reality through dedication and focus.',
-    image: achieveImage,
+    id: 'history',
+    eyebrow: 'Heritage',
+    title: 'History',
+    description: 'Walk through timeless monuments and stories shaped across the centuries.',
+    image: historyImage,
+    destination: '#/history',
   },
   {
     id: 'courage',

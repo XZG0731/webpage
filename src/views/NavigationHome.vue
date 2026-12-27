@@ -114,14 +114,22 @@ async function loadHotNews(force = false, category: HotNewsCategoryId = activeHo
       limit: '10',
     })
     if (force) params.set('refresh', '1')
-    const response = await fetch(`/api/hot-news?${params.toString()}`, { cache: 'no-store' })
-    const data = (await response.json()) as {
-      source?: string
-      items?: HotNewsItem[]
-      error?: string
+    const response = await fetch(`./api/hot-news?${params.toString()}`, { cache: 'no-store' })
+    const text = await response.text()
+    let data: { source?: string; items?: HotNewsItem[]; error?: string } | null = null
+    try {
+      data = text ? (JSON.parse(text) as { source?: string; items?: HotNewsItem[]; error?: string }) : null
+    } catch {
+      // Non-JSON response
     }
     if (!response.ok) {
-      throw new Error(data.error || `请求失败 (${response.status})`)
+      if (response.status === 404) {
+        throw new Error('热点接口未找到 (404)，请确认 Linux 服务端已更新并重启')
+      }
+      throw new Error(data?.error || `请求失败 (${response.status})`)
+    }
+    if (!data) {
+      throw new Error('热点接口返回了非 JSON 内容')
     }
     hotNewsCache.value = {
       ...hotNewsCache.value,

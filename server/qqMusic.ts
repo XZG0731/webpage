@@ -460,7 +460,7 @@ async function resolveSongPlayUrl(
         const fullUrl = purl.startsWith('http') ? purl : `${normalizedBase}${purl}`
         return {
           mid: cleanMid,
-          url: `/api/qqmusic/audio?target=${encodeURIComponent(fullUrl)}`,
+          url: `./api/qqmusic/audio?target=${encodeURIComponent(fullUrl)}`,
         }
       }
     } catch {

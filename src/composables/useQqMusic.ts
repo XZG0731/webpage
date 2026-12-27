@@ -185,7 +185,7 @@ function createQqMusicStore() {
     showFavoriteNotice(action === 'add' ? `已收藏「${track.name}」` : `已取消收藏「${track.name}」`)
 
     try {
-      const response = await fetch('/api/qqmusic/favorite', {
+      const response = await fetch('./api/qqmusic/favorite', {
         method: 'POST',
         headers: {
           ...buildHeaders(),
@@ -220,9 +220,21 @@ function createQqMusicStore() {
       headers: buildHeaders(),
       cache: 'no-store',
     })
-    const data = (await response.json()) as T & { error?: string }
+    const text = await response.text()
+    let data: (T & { error?: string }) | null = null
+    try {
+      data = text ? (JSON.parse(text) as T & { error?: string }) : null
+    } catch {
+      // Non-JSON response (e.g. 404 Not Found from static host or outdated backend)
+    }
     if (!response.ok) {
-      throw new Error(data.error || `请求失败 (${response.status})`)
+      if (response.status === 404) {
+        throw new Error('接口未找到 (404)，请确认 Linux 服务端已更新并重启')
+      }
+      throw new Error(data?.error || `请求失败 (${response.status})`)
+    }
+    if (!data) {
+      throw new Error('服务端返回了空响应或非 JSON 内容')
     }
     return data
   }
@@ -267,7 +279,7 @@ function createQqMusicStore() {
   async function refreshAccount() {
     loadingAccount.value = true
     try {
-      const status = await apiGet<QqAccountStatus>('/api/qqmusic/status')
+      const status = await apiGet<QqAccountStatus>('./api/qqmusic/status')
       account.value = status
 
       if (status.playlists.length > 0) {
@@ -322,7 +334,7 @@ function createQqMusicStore() {
 
     try {
       const detail = await apiGet<QqPlaylistDetail>(
-        `/api/qqmusic/playlist?id=${encodeURIComponent(cleanId)}`,
+        `./api/qqmusic/playlist?id=${encodeURIComponent(cleanId)}`,
       )
       activePlaylist.value = detail
       if (queue.value.length === 0 && detail.songs.length > 0) {
@@ -350,7 +362,7 @@ function createQqMusicStore() {
     searchError.value = null
     try {
       const res = await apiGet<{ keyword: string; songs: QqTrack[] }>(
-        `/api/qqmusic/search?q=${encodeURIComponent(q)}&limit=20`,
+        `./api/qqmusic/search?q=${encodeURIComponent(q)}&limit=20`,
       )
       searchResults.value = res.songs
     } catch (error) {
@@ -364,7 +376,7 @@ function createQqMusicStore() {
     lyrics.value = []
     try {
       const res = await apiGet<{ mid: string; lyric: string }>(
-        `/api/qqmusic/lyric?mid=${encodeURIComponent(mid)}`,
+        `./api/qqmusic/lyric?mid=${encodeURIComponent(mid)}`,
       )
       if (run !== playGeneration) return
       lyrics.value = parseLrc(res.lyric)
@@ -393,7 +405,7 @@ function createQqMusicStore() {
 
     try {
       const res = await apiGet<{ mid: string; url: string | null; message?: string }>(
-        `/api/qqmusic/song-url?mid=${encodeURIComponent(track.mid)}&mediaMid=${encodeURIComponent(track.mediaMid)}`,
+        `./api/qqmusic/song-url?mid=${encodeURIComponent(track.mid)}&mediaMid=${encodeURIComponent(track.mediaMid)}`,
       )
       if (run !== playGeneration) return
 

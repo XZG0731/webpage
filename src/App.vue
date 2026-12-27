@@ -2,7 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import GalleryPanel from '@/components/GalleryPanel.vue'
 import QqMusicPlayer from '@/components/QqMusicPlayer.vue'
-import { galleryItems } from '@/data/gallery'
+import { galleryItems, type GalleryItem } from '@/data/gallery'
+import HistoryHome from '@/views/HistoryHome.vue'
 import MonitorHome from '@/views/MonitorHome.vue'
 import NavigationHome from '@/views/NavigationHome.vue'
 
@@ -10,7 +11,7 @@ const selectedIndex = ref(0)
 const hoveredIndex = ref<number | null>(null)
 const focusedIndex = ref<number | null>(null)
 const announcement = ref('')
-const panelNumerals = ['Geography', 'Mechanical', 'Guide', 'Travel', 'Sports'] as const
+const panelNumerals = ['Geography', 'Technology', 'Guide', 'History', 'Sports'] as const
 
 const displayedIndex = computed(
   () => focusedIndex.value ?? hoveredIndex.value ?? selectedIndex.value,
@@ -18,21 +19,27 @@ const displayedIndex = computed(
 
 const displayedItem = computed(() => galleryItems[displayedIndex.value] ?? galleryItems[0]!)
 
-type AppView = 'gallery' | 'guide' | 'monitor'
+type AppView = 'gallery' | 'guide' | 'monitor' | 'history'
 
-function viewFromHash(): AppView {
+function parseHash(): { view: AppView; historyEraId: string | null } {
   const path = window.location.hash.replace(/^#\/?/, '').replace(/\/$/, '')
-  if (path === 'guide') return 'guide'
-  if (path === 'monitor') return 'monitor'
-  return 'gallery'
+  if (path === 'guide') return { view: 'guide', historyEraId: null }
+  if (path === 'monitor') return { view: 'monitor', historyEraId: null }
+  if (path === 'history') return { view: 'history', historyEraId: null }
+  if (path.startsWith('history/')) {
+    const eraId = decodeURIComponent(path.slice('history/'.length))
+    return { view: 'history', historyEraId: eraId || null }
+  }
+  return { view: 'gallery', historyEraId: null }
 }
 
-const currentView = ref<AppView>(viewFromHash())
+const initialRoute = parseHash()
+const currentView = ref<AppView>(initialRoute.view)
+const historyEraId = ref<string | null>(initialRoute.historyEraId)
 const guidePortalElement = ref<HTMLElement | null>(null)
 const guidePortalVisible = ref(false)
 const guideLaunching = ref(false)
-const guideIndex = galleryItems.findIndex((item) => item.destination)
-const guideItem = galleryItems[guideIndex]
+const portalItem = ref<GalleryItem | null>(null)
 let guideTransitionOpen = false
 let guideTransitionRun = 0
 let guideAnimations: Animation[] = []
@@ -43,8 +50,13 @@ function selectPanel(index: number) {
   const item = galleryItems[index]
   if (!item) return
 
-  if (item.destination) {
-    openGuide()
+  if (item.destination === '#/guide') {
+    openDestination(index, 'guide', '#/guide')
+    return
+  }
+
+  if (item.destination === '#/history') {
+    openDestination(index, 'history', '#/history')
     return
   }
 
@@ -64,7 +76,17 @@ function panelNumber(index: number) {
 }
 
 function syncViewFromHash() {
-  currentView.value = viewFromHash()
+  const route = parseHash()
+  currentView.value = route.view
+  historyEraId.value = route.historyEraId
+}
+
+function handleHistoryEraChange(eraId: string | null) {
+  historyEraId.value = eraId
+  const nextHash = eraId ? `#/history/${encodeURIComponent(eraId)}` : '#/history'
+  if (window.location.hash !== nextHash) {
+    window.location.hash = nextHash
+  }
 }
 
 function waitForPaint() {
@@ -94,15 +116,19 @@ async function waitForNavigationAssets() {
   ])
 }
 
-function commitGuideView() {
-  window.location.hash = '#/guide'
-  currentView.value = 'guide'
+function commitDestinationView(targetView: AppView, targetHash: string) {
+  window.location.hash = targetHash
+  currentView.value = targetView
+  if (targetView !== 'history') {
+    historyEraId.value = null
+  }
 }
 
-async function openGuide() {
-  if (!guideItem || currentView.value !== 'gallery' || guideTransitionOpen) return
+async function openDestination(panelIndex: number, targetView: AppView, targetHash: string) {
+  const item = galleryItems[panelIndex]
+  if (!item || currentView.value !== 'gallery' || guideTransitionOpen) return
 
-  const sourcePanel = document.querySelectorAll<HTMLElement>('.gallery-panel')[guideIndex]
+  const sourcePanel = document.querySelectorAll<HTMLElement>('.gallery-panel')[panelIndex]
   const sourceImage = sourcePanel?.querySelector<HTMLImageElement>('.gallery-panel__image')
   const rect = sourcePanel?.getBoundingClientRect()
   const reduceMotion =
@@ -116,12 +142,13 @@ async function openGuide() {
     !sourceImage.naturalHeight ||
     reduceMotion
   ) {
-    commitGuideView()
+    commitDestinationView(targetView, targetHash)
     return
   }
 
   const run = ++guideTransitionRun
   guideTransitionOpen = true
+  portalItem.value = item
   guidePortalVisible.value = true
   await nextTick()
 
@@ -137,16 +164,18 @@ async function openGuide() {
     typeof portal.animate !== 'function'
   ) {
     guidePortalVisible.value = false
+    portalItem.value = null
     guideTransitionOpen = false
-    commitGuideView()
+    commitDestinationView(targetView, targetHash)
     return
   }
 
   const fullRect = portal.getBoundingClientRect()
   if (!fullRect.width || !fullRect.height) {
     guidePortalVisible.value = false
+    portalItem.value = null
     guideTransitionOpen = false
-    commitGuideView()
+    commitDestinationView(targetView, targetHash)
     return
   }
 
@@ -240,9 +269,11 @@ async function openGuide() {
   dipToDark.cancel()
   guideAnimations = guideAnimations.filter((animation) => animation !== dipToDark)
 
-  commitGuideView()
+  commitDestinationView(targetView, targetHash)
   await nextTick()
-  await waitForNavigationAssets()
+  if (targetView === 'guide') {
+    await waitForNavigationAssets()
+  }
   await waitForPaint()
   await waitForPaint()
 
@@ -264,6 +295,7 @@ async function openGuide() {
   if (run !== guideTransitionRun) return
 
   guidePortalVisible.value = false
+  portalItem.value = null
   guideLaunching.value = false
   guideTransitionOpen = false
   const finishedAnimations = guideAnimations
@@ -293,6 +325,12 @@ onBeforeUnmount(() => {
 
 <template>
   <NavigationHome v-if="currentView === 'guide'" @back="closeGuide" />
+  <HistoryHome
+    v-else-if="currentView === 'history'"
+    :initial-era-id="historyEraId"
+    @back="closeGuide"
+    @era-change="handleHistoryEraChange"
+  />
   <MonitorHome
     v-else-if="currentView === 'monitor'"
     @back="returnToGuide"
@@ -348,12 +386,12 @@ onBeforeUnmount(() => {
   </div>
 
   <div
-    v-if="guidePortalVisible && guideItem"
+    v-if="guidePortalVisible && portalItem"
     ref="guidePortalElement"
     class="guide-portal"
     aria-hidden="true"
   >
-    <img class="guide-portal__image" :src="guideItem.image" alt="" draggable="false" />
+    <img class="guide-portal__image" :src="portalItem.image" alt="" draggable="false" />
     <span class="guide-portal__overlay" />
     <span class="guide-portal__veil" />
   </div>
