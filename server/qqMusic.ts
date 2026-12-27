@@ -346,6 +346,105 @@ async function fetchPlaylistDetail(
   }
 }
 
+async function fetchDailyRecommend(ctx: CookieContext): Promise<QqPlaylistDetail> {
+  const seen = new Set<string>()
+  const songs: QqTrack[] = []
+
+  const pushUnique = (raw: Record<string, unknown>) => {
+    const mapped = mapTrack(raw)
+    if (!mapped || seen.has(mapped.mid)) return
+    seen.add(mapped.mid)
+    songs.push(mapped)
+  }
+
+  try {
+    const payload = {
+      comm: {
+        ct: 24,
+        cv: 4747474,
+        uin: ctx.uin || '0',
+      },
+      req_1: {
+        module: 'music.recommend.TrackRelationServer',
+        method: 'GetRadarSong',
+        param: { Page: 1, ReqType: 0, Fav: 0, PageSize: 10 },
+      },
+      req_2: {
+        module: 'music.recommend.TrackRelationServer',
+        method: 'GetRadarSong',
+        param: { Page: 2, ReqType: 0, Fav: 0, PageSize: 10 },
+      },
+      req_3: {
+        module: 'music.recommend.TrackRelationServer',
+        method: 'GetRadarSong',
+        param: { Page: 3, ReqType: 0, Fav: 0, PageSize: 10 },
+      },
+    }
+
+    const json = await fetchJson('https://u.y.qq.com/cgi-bin/musicu.fcg', {
+      method: 'POST',
+      headers: {
+        ...buildQqHeaders(ctx.raw),
+        'Content-Type': 'application/json; charset=utf-8',
+      },
+      body: JSON.stringify(payload),
+    })
+
+    for (const key of ['req_1', 'req_2', 'req_3'] as const) {
+      const block = json[key] as Record<string, unknown> | undefined
+      const data = block?.data as Record<string, unknown> | undefined
+      const vecSongs = Array.isArray(data?.VecSongs)
+        ? (data.VecSongs as Array<Record<string, unknown>>)
+        : []
+      for (const entry of vecSongs) {
+        const track = (entry.Track as Record<string, unknown> | undefined) ?? entry
+        pushUnique(track)
+      }
+    }
+  } catch {
+    // Fall back to QQ Music hot toplist below
+  }
+
+  if (songs.length < 5) {
+    const fallbackPayload = {
+      comm: {
+        ct: 24,
+        cv: 4747474,
+        uin: ctx.uin || '0',
+      },
+      toplist: {
+        module: 'musicToplist.ToplistInfoServer',
+        method: 'GetDetail',
+        param: { topId: 26, offset: 0, num: 30 },
+      },
+    }
+    const fallbackJson = await fetchJson('https://u.y.qq.com/cgi-bin/musicu.fcg', {
+      method: 'POST',
+      headers: {
+        ...buildQqHeaders(ctx.raw),
+        'Content-Type': 'application/json; charset=utf-8',
+      },
+      body: JSON.stringify(fallbackPayload),
+    })
+    const toplistBlock = fallbackJson.toplist as Record<string, unknown> | undefined
+    const data = toplistBlock?.data as Record<string, unknown> | undefined
+    const list = Array.isArray(data?.songInfoList)
+      ? (data.songInfoList as Array<Record<string, unknown>>)
+      : []
+    for (const item of list) {
+      pushUnique(item)
+    }
+  }
+
+  return {
+    id: 'qq:daily-recommend',
+    name: 'QQ 音乐每日推荐',
+    cover: songs[0]?.cover ?? QQ_DEFAULT_COVER,
+    creator: ctx.uin ? '为你每日推荐' : 'QQ 音乐推荐',
+    songs: songs.slice(0, 30),
+  }
+}
+
 async function searchSongs(ctx: CookieContext, keyword: string, limit = 20): Promise<QqTrack[]> {
   const trimmed = keyword.trim()
   if (!trimmed) return []
@@ -747,9 +846,18 @@ export async function serveQqMusic(req: IncomingMessage, res: ServerResponse) {
       return
     }
 
+    if (subPath === '/daily-recommend') {
+      const detail = await fetchDailyRecommend(ctx)
+      sendJson(res, 200, detail, req.method)
+      return
+    }
+
     if (subPath === '/playlist') {
       const id = requestUrl.searchParams.get('id') ?? ''
-      const detail = await fetchPlaylistDetail(ctx, id)
+      const detail =
+        id === 'qq:daily-recommend'
+          ? await fetchDailyRecommend(ctx)
+          : await fetchPlaylistDetail(ctx, id)
       sendJson(res, 200, detail, req.method)
       return
     }

@@ -12,14 +12,19 @@
     "type-check": "vue-tsc --build"
   },
   "dependencies": {
+    "d3-geo": "^3.1.2",
     "lucide-vue-next": "^0.577.0",
     "mysql2": "^3.27.0",
     "simple-icons": "^16.41.0",
-    "vue": "^3.5.47"
+    "topojson-client": "^3.1.0",
+    "vue": "^3.5.47",
+    "world-atlas": "^2.0.2"
   },
   "devDependencies": {
     "@tsconfig/node26": "^26.0.2",
+    "@types/d3-geo": "^3.1.1",
     "@types/node": "^26.6.11",
+    "@types/topojson-client": "^3.1.5",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vue/tsconfig": "^0.9.1",
     "npm-run-all2": "^9.1.0",

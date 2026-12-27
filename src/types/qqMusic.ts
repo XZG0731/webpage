@@ -17,6 +17,15 @@ export interface QqPlaylistSummary {
   cover: string
   songCount: number
   isFavorite?: boolean
+  isDaily?: boolean
+  isCustom?: boolean
+}
+
+export interface QqCustomPlaylist {
+  id: string
+  name: string
+  createdAt: number
+  songs: QqTrack[]
 }
 
 export interface QqPlaylistDetail {

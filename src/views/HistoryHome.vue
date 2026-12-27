@@ -7,12 +7,15 @@ import {
   ChevronRight,
   Clock,
   Compass,
+  Globe2,
   Sparkles,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-vue-next'
 import historyBackdrop from '@/assets/gallery/04-history.jpg'
+import HistoryResourcesBar from '@/components/HistoryResourcesBar.vue'
+import WorldHistoryGlobe from '@/components/WorldHistoryGlobe.vue'
 import { useEraAudio } from '@/composables/useEraAudio'
 import {
   getEraById,
@@ -22,6 +25,11 @@ import {
   type HistoryEra,
   type HistoryPhaseId,
 } from '@/data/history'
+import {
+  countryHistories,
+  getRegionById,
+  type CountryHistory,
+} from '@/data/worldHistory'
 
 const props = defineProps<{
   initialEraId?: string | null
@@ -36,12 +44,16 @@ const GALLERY_TITLE = 'Advanced Hover Expand Gallery'
 
 const pageScrollRef = ref<HTMLElement | null>(null)
 const detailScrollRef = ref<HTMLElement | null>(null)
+const countryDetailScrollRef = ref<HTMLElement | null>(null)
+const activeHistoryView = ref<'timeline' | 'atlas'>('timeline')
 const activePhaseFilter = ref<HistoryPhaseId | 'all'>('all')
 const hoveredEraId = ref<string | null>(null)
 const highlightedEraId = ref<string | null>(null)
 const selectedEraId = ref<string | null>(
   props.initialEraId && getEraById(props.initialEraId) ? props.initialEraId : null,
 )
+const hoveredCountry = ref<CountryHistory | null>(null)
+const selectedCountry = ref<CountryHistory | null>(null)
 
 const {
   activeSoundId,
@@ -81,6 +93,28 @@ const selectedPhase = computed(() =>
   selectedEra.value ? getPhaseById(selectedEra.value.phaseId) : null,
 )
 
+const selectedCountryIndex = computed(() =>
+  selectedCountry.value
+    ? countryHistories.findIndex((country) => country.isoId === selectedCountry.value!.isoId)
+    : -1,
+)
+
+const previousCountry = computed<CountryHistory | null>(() =>
+  selectedCountryIndex.value > 0
+    ? (countryHistories[selectedCountryIndex.value - 1] ?? null)
+    : null,
+)
+
+const nextCountry = computed<CountryHistory | null>(() =>
+  selectedCountryIndex.value >= 0 && selectedCountryIndex.value < countryHistories.length - 1
+    ? (countryHistories[selectedCountryIndex.value + 1] ?? null)
+    : null,
+)
+
+const selectedCountryRegion = computed(() =>
+  selectedCountry.value ? (getRegionById(selectedCountry.value.regionId) ?? null) : null,
+)
+
 const ambientEra = computed<HistoryEra>(() => {
   if (selectedEra.value) return selectedEra.value
   if (hoveredEraId.value) {
@@ -94,10 +128,25 @@ const ambientEra = computed<HistoryEra>(() => {
   return historyEras[0]!
 })
 
-const pageAccentStyle = computed(() => ({
-  '--era-accent': ambientEra.value.accent,
-  '--era-accent-rgb': ambientEra.value.accentRgb,
-}))
+const pageAccentStyle = computed(() => {
+  if (activeHistoryView.value === 'atlas') {
+    const activeCountry = selectedCountry.value ?? hoveredCountry.value
+    if (activeCountry) {
+      return {
+        '--era-accent': activeCountry.accent,
+        '--era-accent-rgb': activeCountry.accentRgb,
+      }
+    }
+    return {
+      '--era-accent': '#8ab4ff',
+      '--era-accent-rgb': '138, 180, 255',
+    }
+  }
+  return {
+    '--era-accent': ambientEra.value.accent,
+    '--era-accent-rgb': ambientEra.value.accentRgb,
+  }
+})
 
 const visiblePhases = computed(() => {
   const phases =
@@ -136,6 +185,42 @@ watch(selectedEra, async (era) => {
     stopEraSound(false)
   }
 })
+
+watch(selectedCountry, async (country) => {
+  if (country) {
+    document.title = `${country.name}历史进程 · 世界文明地球`
+    await nextTick()
+    if (countryDetailScrollRef.value) {
+      countryDetailScrollRef.value.scrollTop = 0
+    }
+  } else if (activeHistoryView.value === 'atlas') {
+    document.title = '世界各国历史 · 可转动 3D 地球'
+  }
+})
+
+watch(activeHistoryView, (view) => {
+  if (view === 'atlas') {
+    if (selectedEraId.value) {
+      closeEra()
+    }
+    document.title = selectedCountry.value
+      ? `${selectedCountry.value.name}历史进程 · 世界文明地球`
+      : '世界各国历史 · 可转动 3D 地球'
+  } else {
+    selectedCountry.value = null
+    document.title = selectedEra.value
+      ? `${selectedEra.value.title} · 宇宙与人类编年史`
+      : '宇宙与人类编年史 · 138亿年时间轴'
+  }
+})
+
+function openCountry(country: CountryHistory) {
+  selectedCountry.value = country
+}
+
+function closeCountry() {
+  selectedCountry.value = null
+}
 
 function openEra(eraId: string) {
   unlockAudio()
@@ -195,6 +280,24 @@ async function jumpToEra(era: HistoryEra) {
 }
 
 function handleKeydown(event: KeyboardEvent) {
+  if (selectedCountry.value) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      closeCountry()
+      return
+    }
+    if (event.key === 'ArrowLeft' && previousCountry.value) {
+      event.preventDefault()
+      openCountry(previousCountry.value)
+      return
+    }
+    if (event.key === 'ArrowRight' && nextCountry.value) {
+      event.preventDefault()
+      openCountry(nextCountry.value)
+    }
+    return
+  }
+
   if (!selectedEra.value) return
 
   if (event.key === 'Escape') {
@@ -248,12 +351,41 @@ onBeforeUnmount(() => {
 
     <div class="history-shell">
       <header class="history-topbar">
-        <button type="button" class="history-back" @click="emit('back')">
-          <ArrowLeft :size="16" :stroke-width="1.9" aria-hidden="true" />
-          <span>返回影像相册</span>
-        </button>
+        <div class="history-topbar__left">
+          <button type="button" class="history-back" @click="emit('back')">
+            <ArrowLeft :size="16" :stroke-width="1.9" aria-hidden="true" />
+            <span>返回影像相册</span>
+          </button>
 
-        <nav class="phase-filters" aria-label="按宏观阶段筛选纪元">
+          <div class="history-mode-switch" role="tablist" aria-label="历史视图切换">
+            <button
+              type="button"
+              role="tab"
+              class="mode-tab"
+              :aria-selected="activeHistoryView === 'timeline'"
+              @click="activeHistoryView = 'timeline'"
+            >
+              <Clock :size="14" :stroke-width="1.9" aria-hidden="true" />
+              <span>宇宙时间轴</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="mode-tab"
+              :aria-selected="activeHistoryView === 'atlas'"
+              @click="activeHistoryView = 'atlas'"
+            >
+              <Globe2 :size="14" :stroke-width="1.9" aria-hidden="true" />
+              <span>世界各国 · 3D地球</span>
+            </button>
+          </div>
+        </div>
+
+        <nav
+          v-if="activeHistoryView === 'timeline'"
+          class="phase-filters"
+          aria-label="按宏观阶段筛选纪元"
+        >
           <button
             type="button"
             class="phase-pill"
@@ -277,6 +409,29 @@ onBeforeUnmount(() => {
         </nav>
       </header>
 
+      <HistoryResourcesBar />
+
+      <template v-if="activeHistoryView === 'atlas'">
+        <section class="history-hero history-hero--atlas">
+          <p class="history-hero__eyebrow">
+            <Globe2 :size="14" :stroke-width="1.9" aria-hidden="true" />
+            <span>INTERACTIVE WORLD CHRONICLE · 3D GLOBE</span>
+          </p>
+          <h1 class="history-hero__title">转动地球，探索各国历史进程</h1>
+          <p class="history-hero__subtitle">
+            自由拖拽旋转这颗 3D 地球，按大洲切换视角，直接点击地球上的高亮国家或右侧文明索引，即可弹出对应国家从古至今的完整历史编年史。
+          </p>
+        </section>
+
+        <WorldHistoryGlobe
+          :selected-country-iso="selectedCountry?.isoId ?? null"
+          :modal-open="selectedCountry !== null"
+          @select-country="openCountry"
+          @hover-country="hoveredCountry = $event"
+        />
+      </template>
+
+      <template v-else>
       <section class="history-hero">
         <p class="history-hero__eyebrow">
           <Sparkles :size="14" :stroke-width="1.9" aria-hidden="true" />
@@ -418,6 +573,7 @@ onBeforeUnmount(() => {
           </div>
         </section>
       </main>
+      </template>
 
       <footer class="history-footer">
         <button type="button" class="history-back" @click="emit('back')">
@@ -649,6 +805,201 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </Transition>
+
+    <Transition name="detail-modal">
+      <div
+        v-if="selectedCountry"
+        class="detail-overlay"
+        role="dialog"
+        aria-modal="true"
+        :aria-labelledby="`country-detail-title-${selectedCountry.isoId}`"
+        :style="{
+          '--detail-accent': selectedCountry.accent,
+          '--detail-accent-rgb': selectedCountry.accentRgb,
+        }"
+        @click.self="closeCountry"
+      >
+        <div ref="countryDetailScrollRef" class="detail-sheet">
+          <div class="detail-sheet__topbar">
+            <button type="button" class="detail-close" @click="closeCountry">
+              <ArrowLeft :size="16" :stroke-width="2" aria-hidden="true" />
+              <span>返回 3D 地球</span>
+            </button>
+
+            <div class="detail-sheet__pager">
+              <span class="detail-sheet__counter">
+                国家 {{ String(selectedCountryIndex + 1).padStart(2, '0') }} /
+                {{ String(countryHistories.length).padStart(2, '0') }}
+              </span>
+              <div class="detail-sheet__arrows">
+                <button
+                  type="button"
+                  class="detail-arrow"
+                  :disabled="!previousCountry"
+                  :title="previousCountry ? `上一个国家：${previousCountry.name}` : '已是第一个国家'"
+                  aria-label="上一个国家"
+                  @click="previousCountry && openCountry(previousCountry)"
+                >
+                  <ChevronLeft :size="18" :stroke-width="2" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  class="detail-arrow"
+                  :disabled="!nextCountry"
+                  :title="nextCountry ? `下一个国家：${nextCountry.name}` : '已是最后一个国家'"
+                  aria-label="下一个国家"
+                  @click="nextCountry && openCountry(nextCountry)"
+                >
+                  <ChevronRight :size="18" :stroke-width="2" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  class="detail-arrow detail-arrow--close"
+                  title="关闭详情 (ESC)"
+                  aria-label="关闭详情"
+                  @click="closeCountry"
+                >
+                  <X :size="18" :stroke-width="2" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <article class="detail-body">
+            <header class="detail-hero">
+              <span class="detail-hero__watermark" aria-hidden="true">
+                {{ String(selectedCountryIndex + 1).padStart(2, '0') }}
+              </span>
+              <div class="detail-hero__copy">
+                <div class="detail-hero__badges">
+                  <span v-if="selectedCountryRegion" class="detail-badge detail-badge--phase">
+                    {{ selectedCountryRegion.title }} · {{ selectedCountryRegion.englishTitle }}
+                  </span>
+                  <span class="detail-badge">{{ selectedCountry.timeSpan }}</span>
+                  <span class="detail-badge">首都 · {{ selectedCountry.capital }}</span>
+                </div>
+                <h2
+                  :id="`country-detail-title-${selectedCountry.isoId}`"
+                  class="detail-hero__title"
+                >
+                  {{ selectedCountry.name }}
+                </h2>
+                <p class="detail-hero__en">{{ selectedCountry.englishName }}</p>
+                <p class="detail-hero__scale">{{ selectedCountry.tagline }}</p>
+                <ul class="country-modal-keywords" aria-label="国家历史关键词">
+                  <li v-for="keyword in selectedCountry.keywords" :key="keyword">
+                    {{ keyword }}
+                  </li>
+                </ul>
+              </div>
+            </header>
+
+            <section class="detail-metrics" aria-label="国家概况指标">
+              <div class="metric-card">
+                <span class="metric-card__label">文明源头</span>
+                <strong class="metric-card__value">{{ selectedCountry.civilizationOrigin }}</strong>
+              </div>
+              <div class="metric-card">
+                <span class="metric-card__label">历史跨度</span>
+                <strong class="metric-card__value">{{ selectedCountry.timeSpan }}</strong>
+              </div>
+              <div class="metric-card">
+                <span class="metric-card__label">现代首都</span>
+                <strong class="metric-card__value">{{ selectedCountry.capital }}</strong>
+              </div>
+              <div class="metric-card">
+                <span class="metric-card__label">地理坐标</span>
+                <strong class="metric-card__value">
+                  {{ Math.abs(selectedCountry.coordinates[1]).toFixed(1) }}°{{
+                    selectedCountry.coordinates[1] >= 0 ? 'N' : 'S'
+                  }},
+                  {{ Math.abs(selectedCountry.coordinates[0]).toFixed(1) }}°{{
+                    selectedCountry.coordinates[0] >= 0 ? 'E' : 'W'
+                  }}
+                </strong>
+              </div>
+            </section>
+
+            <section class="detail-section">
+              <h3 class="detail-section__title">文明总览</h3>
+              <div class="detail-overview">
+                <p>{{ selectedCountry.summary }}</p>
+              </div>
+            </section>
+
+            <section class="detail-section">
+              <h3 class="detail-section__title">历史进程时间轴</h3>
+              <ol class="sub-timeline">
+                <li
+                  v-for="stage in selectedCountry.stages"
+                  :key="`${stage.period}-${stage.title}`"
+                  class="sub-timeline__item"
+                >
+                  <span class="sub-timeline__dot" aria-hidden="true" />
+                  <div class="sub-timeline__content">
+                    <span class="sub-timeline__time">{{ stage.period }}</span>
+                    <h4>{{ stage.title }}</h4>
+                    <p>{{ stage.detail }}</p>
+                    <span v-if="stage.highlight" class="country-stage-highlight">
+                      {{ stage.highlight }}
+                    </span>
+                  </div>
+                </li>
+              </ol>
+            </section>
+
+            <section class="detail-turning">
+              <p class="detail-turning__eyebrow">CIVILIZATION LEGACY · 历史遗产与世界影响</p>
+              <h3>{{ selectedCountry.name }}留给世界的印记</h3>
+              <p>{{ selectedCountry.legacy }}</p>
+            </section>
+
+            <blockquote class="detail-quote">
+              <p>“{{ selectedCountry.quote.text }}”</p>
+              <footer>—— {{ selectedCountry.quote.author }}</footer>
+            </blockquote>
+
+            <nav class="detail-footer-nav" aria-label="切换相邻国家">
+              <button
+                v-if="previousCountry"
+                type="button"
+                class="era-nav-card era-nav-card--prev"
+                @click="openCountry(previousCountry)"
+              >
+                <span class="era-nav-card__dir">
+                  <ArrowLeft :size="14" :stroke-width="2" aria-hidden="true" />
+                  上一个国家
+                </span>
+                <strong>{{ previousCountry.name }} · {{ previousCountry.englishName }}</strong>
+                <span class="era-nav-card__time">{{ previousCountry.timeSpan }}</span>
+              </button>
+              <div v-else class="era-nav-card era-nav-card--empty">
+                <span class="era-nav-card__dir">编年起点</span>
+                <strong>已是收录列表中的第一个国家</strong>
+              </div>
+
+              <button
+                v-if="nextCountry"
+                type="button"
+                class="era-nav-card era-nav-card--next"
+                @click="openCountry(nextCountry)"
+              >
+                <span class="era-nav-card__dir">
+                  下一个国家
+                  <ArrowRight :size="14" :stroke-width="2" aria-hidden="true" />
+                </span>
+                <strong>{{ nextCountry.name }} · {{ nextCountry.englishName }}</strong>
+                <span class="era-nav-card__time">{{ nextCountry.timeSpan }}</span>
+              </button>
+              <div v-else class="era-nav-card era-nav-card--empty era-nav-card--next">
+                <span class="era-nav-card__dir">环游完毕</span>
+                <strong>可返回 3D 地球继续自由探索</strong>
+              </div>
+            </nav>
+          </article>
+        </div>
+      </div>
+    </Transition>
   </div>
 </template>
 
@@ -768,6 +1119,86 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 16px;
   margin-bottom: clamp(28px, 5vh, 48px);
+}
+
+.history-topbar__left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.history-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--stroke);
+  border-radius: 999px;
+  background: rgba(12, 16, 23, 0.72);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+
+.mode-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+.mode-tab:hover {
+  color: #fff;
+}
+
+.mode-tab[aria-selected='true'] {
+  background: rgba(var(--era-accent-rgb), 0.22);
+  color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(var(--era-accent-rgb), 0.55);
+}
+
+.history-hero--atlas {
+  margin-bottom: 24px;
+}
+
+.country-modal-keywords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.country-modal-keywords li {
+  padding: 5px 12px;
+  border: 1px solid rgba(var(--detail-accent-rgb), 0.35);
+  border-radius: 999px;
+  background: rgba(var(--detail-accent-rgb), 0.12);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 0.76rem;
+}
+
+.country-stage-highlight {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(var(--detail-accent-rgb), 0.14);
+  color: var(--detail-accent);
+  font-size: 0.74rem;
+  font-weight: 500;
 }
 
 .history-back {

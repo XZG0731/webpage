@@ -1,9 +1,11 @@
 import { computed, ref } from 'vue'
 import type {
   QqAccountStatus,
+  QqCustomPlaylist,
   QqLyricLine,
   QqPlayMode,
   QqPlaylistDetail,
+  QqPlaylistSummary,
   QqTrack,
 } from '@/types/qqMusic'
 
@@ -12,6 +14,34 @@ const STORAGE_VOLUME_KEY = 'guide_qqmusic_volume'
 const STORAGE_MODE_KEY = 'guide_qqmusic_mode'
 const STORAGE_PLAYLIST_KEY = 'guide_qqmusic_playlist'
 const STORAGE_FAVORITES_KEY = 'guide_qqmusic_favorites'
+const STORAGE_CUSTOM_PLAYLISTS_KEY = 'guide_qqmusic_custom_playlists'
+export const DAILY_RECOMMEND_PLAYLIST_ID = 'qq:daily-recommend'
+
+function readCustomPlaylists(): QqCustomPlaylist[] {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_CUSTOM_PLAYLISTS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (item): item is QqCustomPlaylist =>
+        Boolean(item) &&
+        typeof item.id === 'string' &&
+        typeof item.name === 'string' &&
+        Array.isArray(item.songs),
+    )
+  } catch {
+    return []
+  }
+}
+
+function writeCustomPlaylists(playlists: QqCustomPlaylist[]) {
+  try {
+    window.localStorage.setItem(STORAGE_CUSTOM_PLAYLISTS_KEY, JSON.stringify(playlists))
+  } catch {
+    // Ignore storage quota or private-mode errors.
+  }
+}
 
 function readFavorites(): QqTrack[] {
   try {
@@ -99,6 +129,8 @@ function createQqMusicStore() {
   const searchError = ref<string | null>(null)
 
   const favorites = ref<QqTrack[]>(readFavorites())
+  const customPlaylists = ref<QqCustomPlaylist[]>(readCustomPlaylists())
+  const dailyRecommendCount = ref(30)
   const favoriteNotice = ref<string | null>(null)
   let noticeTimer: number | undefined
 
@@ -157,6 +189,151 @@ function createQqMusicStore() {
 
   const hasLocalCookie = computed(() => savedCookie.value.trim().length > 0)
   const favoriteMidSet = computed(() => new Set(favorites.value.map((item) => item.mid)))
+
+  const allPlaylistSummaries = computed<QqPlaylistSummary[]>(() => {
+    const remote = [...(account.value?.playlists ?? [])]
+    const dailySummary: QqPlaylistSummary = {
+      id: DAILY_RECOMMEND_PLAYLIST_ID,
+      name: '每日推荐',
+      cover: '',
+      songCount: dailyRecommendCount.value,
+      isDaily: true,
+    }
+    const favIndex = remote.findIndex((item) => item.isFavorite)
+    if (favIndex >= 0) {
+      remote.splice(favIndex + 1, 0, dailySummary)
+    } else {
+      remote.unshift(dailySummary)
+    }
+
+    const local: QqPlaylistSummary[] = customPlaylists.value.map((item) => ({
+      id: item.id,
+      name: item.name,
+      cover: item.songs[0]?.cover ?? '',
+      songCount: item.songs.length,
+      isCustom: true,
+    }))
+    return [...remote, ...local]
+  })
+
+  function isCustomPlaylistId(id: string | undefined | null) {
+    return Boolean(id && id.startsWith('local:'))
+  }
+
+  function isTrackInCustomPlaylist(playlistId: string, trackMid: string | undefined) {
+    if (!trackMid) return false
+    const playlist = customPlaylists.value.find((item) => item.id === playlistId)
+    return playlist ? playlist.songs.some((song) => song.mid === trackMid) : false
+  }
+
+  function syncActiveCustomPlaylist(playlist: QqCustomPlaylist) {
+    if (activePlaylistId.value !== playlist.id) return
+    activePlaylist.value = {
+      id: playlist.id,
+      name: playlist.name,
+      cover: playlist.songs[0]?.cover ?? '',
+      creator: '自建歌单',
+      songs: [...playlist.songs],
+    }
+  }
+
+  function createCustomPlaylist(rawName: string, initialTrack?: QqTrack): QqCustomPlaylist | null {
+    const name = rawName.trim()
+    if (!name) return null
+
+    const existing = customPlaylists.value.find(
+      (item) => item.name.toLowerCase() === name.toLowerCase(),
+    )
+    if (existing) {
+      if (initialTrack) {
+        addTrackToCustomPlaylist(existing.id, initialTrack)
+      } else {
+        showFavoriteNotice(`歌单「${existing.name}」已存在`)
+      }
+      return existing
+    }
+
+    const created: QqCustomPlaylist = {
+      id: `local:${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      createdAt: Date.now(),
+      songs: initialTrack ? [initialTrack] : [],
+    }
+    customPlaylists.value = [created, ...customPlaylists.value]
+    writeCustomPlaylists(customPlaylists.value)
+
+    if (initialTrack) {
+      showFavoriteNotice(`已新建「${created.name}」并添加「${initialTrack.name}」`)
+    } else {
+      showFavoriteNotice(`已新建歌单「${created.name}」`)
+      void selectPlaylist(created.id)
+    }
+
+    return created
+  }
+
+  function addTrackToCustomPlaylist(playlistId: string, track: QqTrack): boolean {
+    const idx = customPlaylists.value.findIndex((item) => item.id === playlistId)
+    if (idx < 0) return false
+
+    const target = customPlaylists.value[idx]!
+    if (target.songs.some((song) => song.mid === track.mid)) {
+      showFavoriteNotice(`「${track.name}」已在「${target.name}」中`)
+      return false
+    }
+
+    const updated: QqCustomPlaylist = {
+      ...target,
+      songs: [track, ...target.songs],
+    }
+    const nextList = [...customPlaylists.value]
+    nextList[idx] = updated
+    customPlaylists.value = nextList
+    writeCustomPlaylists(customPlaylists.value)
+    syncActiveCustomPlaylist(updated)
+    showFavoriteNotice(`已将「${track.name}」添加到「${updated.name}」`)
+    return true
+  }
+
+  function removeTrackFromCustomPlaylist(playlistId: string, trackMid: string) {
+    const idx = customPlaylists.value.findIndex((item) => item.id === playlistId)
+    if (idx < 0) return
+
+    const target = customPlaylists.value[idx]!
+    const removed = target.songs.find((song) => song.mid === trackMid)
+    const updated: QqCustomPlaylist = {
+      ...target,
+      songs: target.songs.filter((song) => song.mid !== trackMid),
+    }
+    const nextList = [...customPlaylists.value]
+    nextList[idx] = updated
+    customPlaylists.value = nextList
+    writeCustomPlaylists(customPlaylists.value)
+    syncActiveCustomPlaylist(updated)
+    if (removed) {
+      showFavoriteNotice(`已从「${updated.name}」移除「${removed.name}」`)
+    }
+  }
+
+  function deleteCustomPlaylist(playlistId: string) {
+    const target = customPlaylists.value.find((item) => item.id === playlistId)
+    if (!target) return
+
+    customPlaylists.value = customPlaylists.value.filter((item) => item.id !== playlistId)
+    writeCustomPlaylists(customPlaylists.value)
+    showFavoriteNotice(`已删除歌单「${target.name}」`)
+
+    if (activePlaylistId.value === playlistId) {
+      const fallback = allPlaylistSummaries.value[0]
+      if (fallback) {
+        void selectPlaylist(fallback.id)
+      } else {
+        activePlaylistId.value = ''
+        activePlaylist.value = null
+        writeStorage(STORAGE_PLAYLIST_KEY, '')
+      }
+    }
+  }
 
   function isFavorite(mid: string | undefined) {
     if (!mid) return false
@@ -282,10 +459,10 @@ function createQqMusicStore() {
       const status = await apiGet<QqAccountStatus>('./api/qqmusic/status')
       account.value = status
 
-      if (status.playlists.length > 0) {
+      const available = allPlaylistSummaries.value
+      if (available.length > 0) {
         const preferred =
-          status.playlists.find((item) => item.id === activePlaylistId.value) ??
-          status.playlists[0]!
+          available.find((item) => item.id === activePlaylistId.value) ?? available[0]!
         await selectPlaylist(preferred.id)
       }
     } catch (error) {
@@ -329,13 +506,42 @@ function createQqMusicStore() {
     if (!cleanId) return
     activePlaylistId.value = cleanId
     writeStorage(STORAGE_PLAYLIST_KEY, cleanId)
-    loadingPlaylist.value = true
     playlistError.value = null
 
+    if (isCustomPlaylistId(cleanId)) {
+      const local = customPlaylists.value.find((item) => item.id === cleanId)
+      if (!local) {
+        playlistError.value = '未找到该自建歌单'
+        activePlaylist.value = null
+        return
+      }
+      loadingPlaylist.value = false
+      activePlaylist.value = {
+        id: local.id,
+        name: local.name,
+        cover: local.songs[0]?.cover ?? '',
+        creator: '自建歌单',
+        songs: [...local.songs],
+      }
+      if (queue.value.length === 0 && local.songs.length > 0) {
+        queue.value = [...local.songs]
+        currentIndex.value = 0
+        duration.value = local.songs[0]!.duration
+      }
+      return
+    }
+
+    loadingPlaylist.value = true
+
     try {
-      const detail = await apiGet<QqPlaylistDetail>(
-        `./api/qqmusic/playlist?id=${encodeURIComponent(cleanId)}`,
-      )
+      const endpoint =
+        cleanId === DAILY_RECOMMEND_PLAYLIST_ID
+          ? './api/qqmusic/daily-recommend'
+          : `./api/qqmusic/playlist?id=${encodeURIComponent(cleanId)}`
+      const detail = await apiGet<QqPlaylistDetail>(endpoint)
+      if (cleanId === DAILY_RECOMMEND_PLAYLIST_ID) {
+        dailyRecommendCount.value = detail.songs.length
+      }
       activePlaylist.value = detail
       if (queue.value.length === 0 && detail.songs.length > 0) {
         queue.value = [...detail.songs]
@@ -539,9 +745,17 @@ function createQqMusicStore() {
     searching,
     searchError,
     favorites,
+    customPlaylists,
+    allPlaylistSummaries,
     favoriteNotice,
     isFavorite,
+    isCustomPlaylistId,
+    isTrackInCustomPlaylist,
     toggleFavorite,
+    createCustomPlaylist,
+    addTrackToCustomPlaylist,
+    removeTrackFromCustomPlaylist,
+    deleteCustomPlaylist,
     queue,
     currentIndex,
     currentTrack,

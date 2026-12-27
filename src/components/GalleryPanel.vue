@@ -23,8 +23,96 @@ const accessibleLabel = computed(
 )
 
 const panelElement = ref<HTMLButtonElement | null>(null)
+const parallaxElement = ref<HTMLSpanElement | null>(null)
 let lastPointer: { x: number; y: number } | null = null
 let lightResizeObserver: ResizeObserver | undefined
+
+const motionPresets = [
+  { fromX: '-1.6%', fromY: '-0.8%', toX: '1.8%', toY: '1.0%', fromScale: '1.04', toScale: '1.11', duration: '20s', delay: '-2s' },
+  { fromX: '1.5%', fromY: '1.2%', toX: '-1.7%', toY: '-1.0%', fromScale: '1.05', toScale: '1.12', duration: '17s', delay: '-6s' },
+  { fromX: '-1.8%', fromY: '0.9%', toX: '1.6%', toY: '-1.1%', fromScale: '1.04', toScale: '1.10', duration: '22s', delay: '-11s' },
+  { fromX: '1.4%', fromY: '-1.0%', toX: '-1.5%', toY: '1.1%', fromScale: '1.11', toScale: '1.04', duration: '19s', delay: '-4s' },
+  { fromX: '-1.4%', fromY: '1.2%', toX: '1.7%', toY: '-1.2%', fromScale: '1.04', toScale: '1.12', duration: '16s', delay: '-9s' },
+] as const
+
+const motionStyle = computed(() => {
+  const preset = motionPresets[props.index % motionPresets.length] ?? motionPresets[0]
+  return {
+    '--kb-from-x': preset.fromX,
+    '--kb-from-y': preset.fromY,
+    '--kb-to-x': preset.toX,
+    '--kb-to-y': preset.toY,
+    '--kb-from-scale': preset.fromScale,
+    '--kb-to-scale': preset.toScale,
+    '--kb-duration': preset.duration,
+    '--kb-delay': preset.delay,
+  }
+})
+
+let parallaxCurrentX = 0
+let parallaxCurrentY = 0
+let parallaxTargetX = 0
+let parallaxTargetY = 0
+let parallaxFrameId: number | null = null
+
+function prefersReducedMotion() {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
+}
+
+function stepParallax() {
+  parallaxFrameId = null
+  const dx = parallaxTargetX - parallaxCurrentX
+  const dy = parallaxTargetY - parallaxCurrentY
+
+  if (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) {
+    parallaxCurrentX = parallaxTargetX
+    parallaxCurrentY = parallaxTargetY
+  } else {
+    parallaxCurrentX += dx * 0.09
+    parallaxCurrentY += dy * 0.09
+    parallaxFrameId = window.requestAnimationFrame(stepParallax)
+  }
+
+  const target = parallaxElement.value
+  if (target) {
+    target.style.transform = `translate3d(${parallaxCurrentX.toFixed(2)}px, ${parallaxCurrentY.toFixed(2)}px, 0)`
+  }
+}
+
+function scheduleParallax() {
+  if (parallaxFrameId === null) {
+    parallaxFrameId = window.requestAnimationFrame(stepParallax)
+  }
+}
+
+function updateParallaxTarget(clientX: number, clientY: number) {
+  if (prefersReducedMotion()) return
+
+  const panel = panelElement.value
+  if (!panel) return
+
+  const bounds = panel.getBoundingClientRect()
+  if (bounds.width <= 0 || bounds.height <= 0) return
+
+  const normX = Math.max(-1, Math.min(1, ((clientX - bounds.left) / bounds.width - 0.5) * 2))
+  const normY = Math.max(-1, Math.min(1, ((clientY - bounds.top) / bounds.height - 0.5) * 2))
+  const maxX = Math.min(20, bounds.width * 0.026)
+  const maxY = Math.min(14, bounds.height * 0.02)
+
+  parallaxTargetX = -normX * maxX
+  parallaxTargetY = -normY * maxY
+  scheduleParallax()
+}
+
+function resetParallaxTarget() {
+  parallaxTargetX = 0
+  parallaxTargetY = 0
+  scheduleParallax()
+}
 
 function setLightPosition(clientX: number, clientY: number) {
   const panel = panelElement.value
@@ -38,6 +126,7 @@ function setLightPosition(clientX: number, clientY: number) {
 function updateLight(event: PointerEvent) {
   lastPointer = { x: event.clientX, y: event.clientY }
   setLightPosition(event.clientX, event.clientY)
+  updateParallaxTarget(event.clientX, event.clientY)
 }
 
 function handlePointerEnter(event: PointerEvent) {
@@ -57,6 +146,7 @@ function handlePointerLeave(event: PointerEvent) {
   if (event.pointerType === 'touch') return
 
   lastPointer = null
+  resetParallaxTarget()
   emit('preview', null)
 }
 
@@ -111,15 +201,24 @@ function handleKeydown(event: KeyboardEvent) {
 }
 
 onMounted(() => {
-  // The panel changes width while expanding. Keep the light beneath a stationary cursor.
+  // The panel changes width while expanding. Keep the light and parallax beneath a stationary cursor.
   lightResizeObserver = new ResizeObserver(() => {
-    if (lastPointer) setLightPosition(lastPointer.x, lastPointer.y)
+    if (lastPointer) {
+      setLightPosition(lastPointer.x, lastPointer.y)
+      updateParallaxTarget(lastPointer.x, lastPointer.y)
+    }
   })
 
   if (panelElement.value) lightResizeObserver.observe(panelElement.value)
 })
 
-onBeforeUnmount(() => lightResizeObserver?.disconnect())
+onBeforeUnmount(() => {
+  lightResizeObserver?.disconnect()
+  if (parallaxFrameId !== null) {
+    window.cancelAnimationFrame(parallaxFrameId)
+    parallaxFrameId = null
+  }
+})
 </script>
 
 <template>
@@ -128,6 +227,7 @@ onBeforeUnmount(() => lightResizeObserver?.disconnect())
     type="button"
     class="gallery-panel"
     :class="{ 'is-open': isOpen, 'is-selected': isSelected }"
+    :style="motionStyle"
     :aria-label="accessibleLabel"
     :aria-pressed="isSelected"
     @click="emit('select', index)"
@@ -138,7 +238,11 @@ onBeforeUnmount(() => lightResizeObserver?.disconnect())
     @blur="handleBlur"
     @keydown="handleKeydown"
   >
-    <img class="gallery-panel__image" :src="image" alt="" draggable="false" decoding="async" />
+    <span class="gallery-panel__stage" aria-hidden="true">
+      <span ref="parallaxElement" class="gallery-panel__parallax">
+        <img class="gallery-panel__image" :src="image" alt="" draggable="false" decoding="async" />
+      </span>
+    </span>
     <span class="gallery-panel__overlay" aria-hidden="true" />
     <span class="gallery-panel__light" aria-hidden="true" />
     <span class="gallery-panel__number" aria-hidden="true">{{ number }}</span>
@@ -191,6 +295,28 @@ onBeforeUnmount(() => lightResizeObserver?.disconnect())
   outline-offset: -6px;
 }
 
+.gallery-panel__stage {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+  transform: scale(1.03);
+  transition: transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: transform;
+}
+
+.gallery-panel.is-open .gallery-panel__stage {
+  transform: scale(1.09);
+}
+
+.gallery-panel__parallax {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+  will-change: transform;
+}
+
 .gallery-panel__image {
   position: absolute;
   inset: 0;
@@ -201,12 +327,21 @@ onBeforeUnmount(() => lightResizeObserver?.disconnect())
   object-position: center;
   pointer-events: none;
   user-select: none;
-  transform: scale(1.001);
-  transition: transform 0.7s ease;
+  backface-visibility: hidden;
+  will-change: transform;
+  animation: gallery-ken-burns var(--kb-duration, 20s) ease-in-out var(--kb-delay, 0s) infinite
+    alternate;
 }
 
-.gallery-panel.is-open .gallery-panel__image {
-  transform: scale(1.1);
+@keyframes gallery-ken-burns {
+  0% {
+    transform: translate3d(var(--kb-from-x, -1.5%), var(--kb-from-y, -0.8%), 0)
+      scale(var(--kb-from-scale, 1.04));
+  }
+  100% {
+    transform: translate3d(var(--kb-to-x, 1.5%), var(--kb-to-y, 0.8%), 0)
+      scale(var(--kb-to-scale, 1.11));
+  }
 }
 
 .gallery-panel__overlay {
@@ -400,12 +535,17 @@ onBeforeUnmount(() => lightResizeObserver?.disconnect())
   transition: flex-grow 0.36s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-:global(:root[data-device='mobile']) .gallery-panel__image {
+:global(:root[data-device='mobile']) .gallery-panel__stage {
+  transform: scale(1.01);
   transition: transform 0.36s ease;
 }
 
-:global(:root[data-device='mobile']) .gallery-panel.is-open .gallery-panel__image {
-  transform: scale(1.03);
+:global(:root[data-device='mobile']) .gallery-panel.is-open .gallery-panel__stage {
+  transform: scale(1.04);
+}
+
+:global(:root[data-device='mobile']) .gallery-panel__image {
+  animation-duration: 24s;
 }
 
 :global(:root[data-device='mobile']) .gallery-panel__light {
@@ -417,6 +557,7 @@ onBeforeUnmount(() => lightResizeObserver?.disconnect())
     transition-duration: 0.01ms;
   }
 
+  .gallery-panel__stage,
   .gallery-panel__image,
   .gallery-panel__light,
   .gallery-panel__number,
@@ -425,6 +566,11 @@ onBeforeUnmount(() => lightResizeObserver?.disconnect())
   .gallery-panel__description {
     transition-duration: 0.01ms !important;
     transition-delay: 0s !important;
+  }
+
+  .gallery-panel__image {
+    animation: none !important;
+    transform: none !important;
   }
 }
 </style>

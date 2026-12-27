@@ -193,8 +193,8 @@ async function openDestination(panelIndex: number, targetView: AppView, targetHa
   const sourceCoverScale = Math.max(rect.width / naturalWidth, rect.height / naturalHeight)
   const viewportCoverScale = Math.max(fullRect.width / naturalWidth, fullRect.height / naturalHeight)
   const startScale = (sourceCoverScale * imageScale) / viewportCoverScale
-  const offsetX = rect.left + rect.width / 2 - (fullRect.left + fullRect.width / 2)
-  const offsetY = rect.top + rect.height / 2 - (fullRect.top + fullRect.height / 2)
+  const offsetX = imageRect.left + imageRect.width / 2 - (fullRect.left + fullRect.width / 2)
+  const offsetY = imageRect.top + imageRect.height / 2 - (fullRect.top + fullRect.height / 2)
   const startTransform = `translate3d(${offsetX}px, ${offsetY}px, 0) scale(${startScale})`
   const endTransform = 'translate3d(0px, 0px, 0px) scale(1.02)'
   const startClip = `inset(${rect.top - fullRect.top}px ${fullRect.right - rect.right}px ${fullRect.bottom - rect.bottom}px ${rect.left - fullRect.left}px)`

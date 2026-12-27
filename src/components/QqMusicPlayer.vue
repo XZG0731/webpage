@@ -1,18 +1,22 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
+  Check,
   CheckCircle2,
   ChevronDown,
   Disc3,
   ExternalLink,
+  FolderPlus,
   Heart,
   KeyRound,
   ListMusic,
+  ListPlus,
   LoaderCircle,
   Pause,
   Pin,
   PinOff,
   Play,
+  Plus,
   RefreshCw,
   Repeat,
   Repeat1,
@@ -20,12 +24,18 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Sparkles,
   Trash2,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-vue-next'
-import { formatDuration, useQqMusic } from '@/composables/useQqMusic'
+import {
+  DAILY_RECOMMEND_PLAYLIST_ID,
+  formatDuration,
+  useQqMusic,
+} from '@/composables/useQqMusic'
+import type { QqTrack } from '@/types/qqMusic'
 
 type DrawerTab = 'playlist' | 'favorites' | 'search' | 'account'
 
@@ -43,9 +53,17 @@ const {
   searching,
   searchError,
   favorites,
+  customPlaylists,
+  allPlaylistSummaries,
   favoriteNotice,
   isFavorite,
+  isCustomPlaylistId,
+  isTrackInCustomPlaylist,
   toggleFavorite,
+  createCustomPlaylist,
+  addTrackToCustomPlaylist,
+  removeTrackFromCustomPlaylist,
+  deleteCustomPlaylist,
   currentTrack,
   isPlaying,
   loadingTrack,
@@ -80,7 +98,15 @@ const activeTab = ref<DrawerTab>('playlist')
 const cookieDraft = ref(savedCookie.value)
 const customPlaylistId = ref('')
 const savingCookie = ref(false)
+const playlistPickerOpen = ref(false)
+const pickerTrack = ref<QqTrack | null>(null)
+const newPlaylistName = ref('')
 let closeTimer: number | undefined
+
+const isViewingCustomPlaylist = computed(() => isCustomPlaylistId(activePlaylistId.value))
+const isViewingDailyRecommend = computed(
+  () => activePlaylistId.value === DAILY_RECOMMEND_PLAYLIST_ID,
+)
 
 watch(savedCookie, (value) => {
   cookieDraft.value = value
@@ -216,10 +242,55 @@ function handleVolumeInput(event: Event) {
   setVolume(Number(input.value) / 100)
 }
 
+function openPlaylistPicker(track?: QqTrack | null) {
+  pickerTrack.value = track ?? null
+  newPlaylistName.value = ''
+  drawerOpen.value = true
+  playlistPickerOpen.value = true
+}
+
+function closePlaylistPicker() {
+  playlistPickerOpen.value = false
+  pickerTrack.value = null
+  newPlaylistName.value = ''
+}
+
+function handleCreateAndAddPlaylist() {
+  const name = newPlaylistName.value.trim()
+  if (!name) return
+  const created = createCustomPlaylist(name, pickerTrack.value ?? undefined)
+  if (created) {
+    if (!pickerTrack.value) {
+      activeTab.value = 'playlist'
+    }
+    closePlaylistPicker()
+  }
+}
+
+function handlePickExistingPlaylist(playlistId: string) {
+  if (!pickerTrack.value) {
+    void selectPlaylist(playlistId)
+    activeTab.value = 'playlist'
+    closePlaylistPicker()
+    return
+  }
+  addTrackToCustomPlaylist(playlistId, pickerTrack.value)
+  closePlaylistPicker()
+}
+
+function handlePickFavorites() {
+  if (!pickerTrack.value) return
+  if (!isFavorite(pickerTrack.value.mid)) {
+    void toggleFavorite(pickerTrack.value)
+  }
+  closePlaylistPicker()
+}
+
 function handleDocumentPointerDown(event: PointerEvent) {
   const root = rootRef.value
   const target = event.target
   if (root && target instanceof Node && !root.contains(target)) {
+    playlistPickerOpen.value = false
     drawerOpen.value = false
     isHovered.value = false
   }
@@ -227,7 +298,9 @@ function handleDocumentPointerDown(event: PointerEvent) {
 
 function handleDocumentKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
-    if (drawerOpen.value) {
+    if (playlistPickerOpen.value) {
+      closePlaylistPicker()
+    } else if (drawerOpen.value) {
       drawerOpen.value = false
     } else if (isPinned.value || isHovered.value) {
       isPinned.value = false
@@ -342,6 +415,17 @@ onBeforeUnmount(() => {
                 :fill="currentTrackFavorited ? 'currentColor' : 'none'"
                 aria-hidden="true"
               />
+            </button>
+
+            <button
+              v-if="currentTrack"
+              type="button"
+              class="qq-fav-btn"
+              aria-label="添加当前歌曲到歌单"
+              title="添加到歌单"
+              @click="openPlaylistPicker(currentTrack)"
+            >
+              <ListPlus :size="15" :stroke-width="2" aria-hidden="true" />
             </button>
           </div>
 
@@ -574,18 +658,68 @@ onBeforeUnmount(() => {
 
           <!-- Playlist Tab -->
           <div v-if="activeTab === 'playlist'" class="qq-drawer__body">
-            <div v-if="account?.playlists.length" class="qq-playlist-chips">
+            <div class="qq-playlist-chips">
               <button
-                v-for="item in account.playlists"
+                v-for="item in allPlaylistSummaries"
                 :key="item.id"
                 type="button"
                 class="qq-playlist-chip"
-                :class="{ 'is-active': activePlaylistId === item.id }"
+                :class="{
+                  'is-active': activePlaylistId === item.id,
+                  'is-daily': item.isDaily,
+                  'is-custom': item.isCustom,
+                }"
                 @click="selectPlaylist(item.id)"
               >
                 <Heart v-if="item.isFavorite" :size="12" :stroke-width="2.2" aria-hidden="true" />
+                <Sparkles v-else-if="item.isDaily" :size="12" :stroke-width="2.2" aria-hidden="true" />
+                <ListMusic v-else-if="item.isCustom" :size="12" :stroke-width="2.1" aria-hidden="true" />
                 <span>{{ item.name }}</span>
                 <span class="qq-playlist-chip__count">{{ item.songCount }}</span>
+              </button>
+
+              <button
+                type="button"
+                class="qq-playlist-chip qq-playlist-chip--new"
+                title="新建本地歌单"
+                @click="openPlaylistPicker(null)"
+              >
+                <Plus :size="12" :stroke-width="2.4" aria-hidden="true" />
+                <span>新建歌单</span>
+              </button>
+            </div>
+
+            <div v-if="isViewingDailyRecommend && activePlaylist" class="qq-custom-bar">
+              <span class="qq-custom-bar__meta">
+                {{ activePlaylist.creator || 'QQ 音乐每日推荐' }} · {{ activePlaylist.songs.length }} 首
+              </span>
+              <button
+                type="button"
+                class="qq-custom-bar__refresh"
+                :disabled="loadingPlaylist"
+                @click="selectPlaylist(DAILY_RECOMMEND_PLAYLIST_ID)"
+              >
+                <RefreshCw
+                  :size="12"
+                  :stroke-width="2"
+                  :class="{ 'qq-spin': loadingPlaylist }"
+                  aria-hidden="true"
+                />
+                换一批
+              </button>
+            </div>
+
+            <div v-else-if="isViewingCustomPlaylist && activePlaylist" class="qq-custom-bar">
+              <span class="qq-custom-bar__meta">
+                自建歌单 · {{ activePlaylist.songs.length }} 首歌曲
+              </span>
+              <button
+                type="button"
+                class="qq-custom-bar__del"
+                @click="deleteCustomPlaylist(activePlaylist.id)"
+              >
+                <Trash2 :size="12" :stroke-width="2" aria-hidden="true" />
+                删除歌单
               </button>
             </div>
 
@@ -654,6 +788,25 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   class="qq-row-fav"
+                  title="添加到歌单"
+                  aria-label="添加到歌单"
+                  @click="openPlaylistPicker(song)"
+                >
+                  <ListPlus :size="14" :stroke-width="2" aria-hidden="true" />
+                </button>
+                <button
+                  v-if="isViewingCustomPlaylist && activePlaylist"
+                  type="button"
+                  class="qq-row-fav qq-row-fav--danger"
+                  title="从当前歌单移除"
+                  aria-label="从当前歌单移除"
+                  @click="removeTrackFromCustomPlaylist(activePlaylist.id, song.mid)"
+                >
+                  <Trash2 :size="13" :stroke-width="2" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  class="qq-row-fav"
                   :class="{ 'is-favorited': isFavorite(song.mid) }"
                   :aria-pressed="isFavorite(song.mid)"
                   :title="isFavorite(song.mid) ? '取消收藏' : '收藏'"
@@ -700,6 +853,15 @@ onBeforeUnmount(() => {
                     <span class="qq-track-row__artist">{{ song.artists }}</span>
                   </span>
                   <span class="qq-track-row__dur">{{ formatDuration(song.duration) }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="qq-row-fav"
+                  title="添加到歌单"
+                  aria-label="添加到歌单"
+                  @click="openPlaylistPicker(song)"
+                >
+                  <ListPlus :size="14" :stroke-width="2" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -763,6 +925,15 @@ onBeforeUnmount(() => {
                     <span class="qq-track-row__artist">{{ song.artists }}</span>
                   </span>
                   <span class="qq-track-row__dur">{{ formatDuration(song.duration) }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="qq-row-fav"
+                  title="添加到歌单"
+                  aria-label="添加到歌单"
+                  @click="openPlaylistPicker(song)"
+                >
+                  <ListPlus :size="14" :stroke-width="2" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -862,6 +1033,115 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
+          <!-- Quick Add-to-Playlist / Create-Playlist Overlay -->
+          <Transition name="qq-drawer">
+            <div v-if="playlistPickerOpen" class="qq-picker" role="dialog" aria-label="添加到歌单">
+              <div class="qq-picker__head">
+                <div class="qq-picker__title-group">
+                  <FolderPlus :size="15" :stroke-width="2" aria-hidden="true" />
+                  <span>{{ pickerTrack ? '添加到歌单' : '新建自建歌单' }}</span>
+                </div>
+                <button
+                  type="button"
+                  class="qq-close-btn"
+                  aria-label="关闭添加歌单窗口"
+                  @click="closePlaylistPicker"
+                >
+                  <X :size="15" :stroke-width="2" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div v-if="pickerTrack" class="qq-picker__track">
+                <img
+                  v-if="pickerTrack.cover"
+                  class="qq-picker__cover"
+                  :src="pickerTrack.cover"
+                  alt=""
+                  referrerpolicy="no-referrer"
+                />
+                <div class="qq-picker__track-copy">
+                  <strong>{{ pickerTrack.name }}</strong>
+                  <span>{{ pickerTrack.artists }}</span>
+                </div>
+              </div>
+
+              <form class="qq-inline-form" @submit.prevent="handleCreateAndAddPlaylist">
+                <input
+                  v-model="newPlaylistName"
+                  type="text"
+                  class="qq-inline-input"
+                  maxlength="32"
+                  placeholder="输入新歌单名称…"
+                  aria-label="新歌单名称"
+                />
+                <button
+                  type="submit"
+                  class="qq-inline-submit"
+                  :disabled="!newPlaylistName.trim()"
+                >
+                  {{ pickerTrack ? '新建并添加' : '创建歌单' }}
+                </button>
+              </form>
+
+              <div v-if="pickerTrack || customPlaylists.length > 0" class="qq-picker__list">
+                <button
+                  v-if="pickerTrack"
+                  type="button"
+                  class="qq-picker__item"
+                  :class="{ 'is-added': isFavorite(pickerTrack.mid) }"
+                  @click="handlePickFavorites"
+                >
+                  <span class="qq-picker__item-icon">
+                    <Heart
+                      :size="14"
+                      :stroke-width="2"
+                      :fill="isFavorite(pickerTrack.mid) ? 'currentColor' : 'none'"
+                      aria-hidden="true"
+                    />
+                  </span>
+                  <span class="qq-picker__item-copy">
+                    <strong>我的收藏</strong>
+                    <span>{{ favorites.length }} 首歌曲</span>
+                  </span>
+                  <Check
+                    v-if="isFavorite(pickerTrack.mid)"
+                    class="qq-picker__check"
+                    :size="15"
+                    aria-hidden="true"
+                  />
+                  <Plus v-else class="qq-picker__plus" :size="15" aria-hidden="true" />
+                </button>
+
+                <button
+                  v-for="pl in customPlaylists"
+                  :key="pl.id"
+                  type="button"
+                  class="qq-picker__item"
+                  :class="{ 'is-added': pickerTrack ? isTrackInCustomPlaylist(pl.id, pickerTrack.mid) : false }"
+                  @click="handlePickExistingPlaylist(pl.id)"
+                >
+                  <span class="qq-picker__item-icon">
+                    <ListMusic :size="14" :stroke-width="2" aria-hidden="true" />
+                  </span>
+                  <span class="qq-picker__item-copy">
+                    <strong>{{ pl.name }}</strong>
+                    <span>{{ pl.songs.length }} 首歌曲</span>
+                  </span>
+                  <Check
+                    v-if="pickerTrack && isTrackInCustomPlaylist(pl.id, pickerTrack.mid)"
+                    class="qq-picker__check"
+                    :size="15"
+                    aria-hidden="true"
+                  />
+                  <Plus v-else class="qq-picker__plus" :size="15" aria-hidden="true" />
+                </button>
+
+                <p v-if="customPlaylists.length === 0 && pickerTrack" class="qq-picker__hint">
+                  还没有自建歌单，在上方输入名称即可新建并快捷加入。
+                </p>
+              </div>
+            </div>
+          </Transition>
         </section>
       </Transition>
     </div>
@@ -1365,6 +1645,7 @@ onBeforeUnmount(() => {
 
 /* Dropdown Drawer */
 .qq-drawer {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: min(640px, 100%);
@@ -1396,6 +1677,7 @@ onBeforeUnmount(() => {
 
 .qq-drawer__head {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -1406,13 +1688,21 @@ onBeforeUnmount(() => {
 .qq-tabs {
   display: flex;
   gap: 4px;
+  min-width: 0;
   padding: 3px;
+  overflow-x: auto;
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.3);
+  scrollbar-width: none;
+}
+
+.qq-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .qq-tab {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 5px;
   padding: 5px 12px;
@@ -1423,6 +1713,7 @@ onBeforeUnmount(() => {
   font: inherit;
   font-size: 0.74rem;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color 0.2s ease,
@@ -1479,9 +1770,13 @@ onBeforeUnmount(() => {
 
 .qq-playlist-chips {
   display: flex;
+  flex: none;
+  align-items: center;
   gap: 6px;
+  min-height: 32px;
   padding-bottom: 2px;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
 }
 
@@ -1524,8 +1819,242 @@ onBeforeUnmount(() => {
   font-size: 0.65rem;
 }
 
+.qq-playlist-chip--new {
+  border-style: dashed;
+  border-color: rgba(var(--qq-accent-rgb), 0.36);
+  color: var(--qq-accent);
+}
+
+.qq-playlist-chip--new:hover {
+  border-color: rgba(var(--qq-accent-rgb), 0.72);
+  background: rgba(var(--qq-accent-rgb), 0.14);
+}
+
+.qq-custom-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 0.72rem;
+}
+
+.qq-custom-bar__meta {
+  color: var(--qq-muted);
+}
+
+.qq-custom-bar__del {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(255, 138, 128, 0.85);
+  font: inherit;
+  font-size: 0.7rem;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.qq-custom-bar__del:hover {
+  background: rgba(255, 107, 107, 0.14);
+  color: #ff8a80;
+}
+
+.qq-custom-bar__refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(var(--qq-accent-rgb), 0.12);
+  color: var(--qq-accent);
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, opacity 0.2s ease;
+}
+
+.qq-custom-bar__refresh:hover:not(:disabled) {
+  background: rgba(var(--qq-accent-rgb), 0.22);
+}
+
+.qq-custom-bar__refresh:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.qq-row-fav--danger:hover {
+  color: #ff8a80;
+}
+
+.qq-picker {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: rgba(11, 16, 15, 0.97);
+}
+
+.qq-picker__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.qq-picker__title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--qq-accent);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.qq-picker__track {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.qq-picker__cover {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex: none;
+}
+
+.qq-picker__track-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.qq-picker__track-copy strong {
+  overflow: hidden;
+  color: var(--qq-text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qq-picker__track-copy span {
+  overflow: hidden;
+  color: var(--qq-muted);
+  font-size: 0.7rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qq-picker__list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+.qq-picker__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--qq-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.qq-picker__item:hover {
+  border-color: rgba(var(--qq-accent-rgb), 0.45);
+  background: rgba(var(--qq-accent-rgb), 0.1);
+}
+
+.qq-picker__item.is-added {
+  border-color: rgba(var(--qq-accent-rgb), 0.35);
+}
+
+.qq-picker__item-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--qq-accent);
+}
+
+.qq-picker__item-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.qq-picker__item-copy strong {
+  overflow: hidden;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qq-picker__item-copy span {
+  color: var(--qq-muted);
+  font-size: 0.69rem;
+}
+
+.qq-picker__check {
+  flex: none;
+  color: var(--qq-accent);
+}
+
+.qq-picker__plus {
+  flex: none;
+  color: var(--qq-muted);
+}
+
+.qq-picker__hint {
+  margin: 4px 0 0;
+  color: var(--qq-muted);
+  font-size: 0.72rem;
+  text-align: center;
+}
+
 .qq-inline-form {
   display: flex;
+  flex: none;
   gap: 6px;
 }
 
