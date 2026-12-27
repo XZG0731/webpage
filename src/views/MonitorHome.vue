@@ -8,6 +8,7 @@ import {
   ArrowUpFromLine,
   Clock3,
   Cpu,
+  Database,
   Gauge,
   HardDrive,
   LoaderCircle,
@@ -140,6 +141,10 @@ function formatClock(date: Date) {
   })
 }
 
+function formatLatency(value: number | null) {
+  return value === null ? '—' : `${value.toFixed(1)} ms`
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
@@ -171,12 +176,14 @@ function isServerStatusData(value: unknown): value is ServerStatusData {
   const disk = metrics.disk
   const load = metrics.load
   const network = metrics.network
+  const database = value.database
   if (
     !isFiniteNumber(metrics.cpuPercent) ||
     !isRecord(memory) ||
     !isRecord(disk) ||
     !isRecord(load) ||
-    !isRecord(network)
+    !isRecord(network) ||
+    !isRecord(database)
   ) {
     return false
   }
@@ -197,7 +204,18 @@ function isServerStatusData(value: unknown): value is ServerStatusData {
     isFiniteNumber(load.five) &&
     isFiniteNumber(load.fifteen) &&
     isFiniteNumber(network.rxBytesPerSecond) &&
-    isFiniteNumber(network.txBytesPerSecond)
+    isFiniteNumber(network.txBytesPerSecond) &&
+    typeof database.checkedAt === 'string' &&
+    typeof database.connected === 'boolean' &&
+    typeof database.database === 'string' &&
+    (database.account === null || typeof database.account === 'string') &&
+    (database.version === null || typeof database.version === 'string') &&
+    (database.latencyMs === null || isFiniteNumber(database.latencyMs)) &&
+    typeof database.ssl === 'boolean' &&
+    (database.tableCount === null || isFiniteNumber(database.tableCount)) &&
+    Array.isArray(database.tables) &&
+    database.tables.every((table) => typeof table === 'string') &&
+    (database.error === null || typeof database.error === 'string')
   )
 }
 
@@ -278,6 +296,19 @@ const swapSummary = computed(() => {
     return '未启用'
   }
   return `${formatBytes(memory.swapUsedBytes)} / ${formatBytes(memory.swapTotalBytes)} · ${Math.round(memory.swapPercent)}%`
+})
+
+const databaseHeadline = computed(() => {
+  const database = status.value?.database
+  if (!database) return ''
+  if (!database.connected) {
+    return database.error === 'DATABASE_NOT_CONFIGURED'
+      ? '数据库尚未配置'
+      : `连接失败 · ${database.error ?? '未知错误'}`
+  }
+
+  const version = database.version?.split('-')[0] ?? 'MySQL'
+  return `MySQL ${version} · ${database.ssl ? 'TLS 加密' : '未加密连接'}`
 })
 
 const liveLabel = computed(() => {
@@ -433,7 +464,7 @@ onBeforeUnmount(() => {
           </p>
           <h1 id="monitor-title">服务器状态，<span>一屏掌握。</span></h1>
           <p class="monitor-lede">
-            实时汇总本机 CPU、内存、磁盘与系统负载，用状态色快速识别性能压力。
+            实时汇总本机 CPU、内存、磁盘与系统负载，并同步检测 MySQL 数据库连接状态。
           </p>
         </div>
 
@@ -616,6 +647,54 @@ onBeforeUnmount(() => {
               </p>
             </article>
           </div>
+
+          <article
+            class="database-card"
+            :class="{ 'is-offline': !status.database.connected }"
+            aria-labelledby="database-title"
+          >
+            <div class="database-card__main">
+              <span class="database-card__icon" aria-hidden="true">
+                <Database :size="19" :stroke-width="1.8" />
+              </span>
+              <div class="database-card__copy">
+                <div class="database-card__title-row">
+                  <h3 id="database-title">数据库连接</h3>
+                  <span class="database-card__badge">
+                    {{ status.database.connected ? '已连接' : '连接异常' }}
+                  </span>
+                </div>
+                <p>{{ databaseHeadline }}</p>
+              </div>
+            </div>
+
+            <dl class="database-card__facts">
+              <div>
+                <dt>数据库</dt>
+                <dd>{{ status.database.database || '—' }}</dd>
+              </div>
+              <div>
+                <dt>账号</dt>
+                <dd :title="status.database.account ?? undefined">
+                  {{ status.database.account ?? '—' }}
+                </dd>
+              </div>
+              <div>
+                <dt>响应</dt>
+                <dd>{{ formatLatency(status.database.latencyMs) }}</dd>
+              </div>
+              <div>
+                <dt>数据表</dt>
+                <dd>
+                  {{
+                    status.database.tableCount === null
+                      ? '—'
+                      : `${status.database.tableCount} 张`
+                  }}
+                </dd>
+              </div>
+            </dl>
+          </article>
         </template>
         </section>
       </main>
@@ -632,7 +711,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <p class="monitor-footer__source">
-          数据来自当前主机 · 每 3 秒自动刷新
+          数据来自当前主机与数据库 · 每 3 秒自动刷新
         </p>
       </footer>
     </div>
@@ -1418,6 +1497,137 @@ onBeforeUnmount(() => {
   color: var(--accent);
 }
 
+.database-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding: 13px 17px;
+  border: 1px solid rgba(var(--accent-rgb), 0.15);
+  border-radius: 20px;
+  background: linear-gradient(100deg, rgba(var(--accent-rgb), 0.065), rgba(12, 19, 16, 0.62) 38%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+
+.database-card.is-offline {
+  border-color: rgba(255, 122, 107, 0.24);
+  background: linear-gradient(100deg, rgba(255, 122, 107, 0.07), rgba(12, 19, 16, 0.62) 38%);
+}
+
+.database-card__main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.database-card__icon {
+  display: grid;
+  flex: none;
+  width: 2.2rem;
+  height: 2.2rem;
+  place-items: center;
+  border: 1px solid rgba(var(--accent-rgb), 0.14);
+  border-radius: 0.72rem;
+  background: rgba(var(--accent-rgb), 0.11);
+  color: var(--accent);
+}
+
+.database-card.is-offline .database-card__icon {
+  border-color: rgba(255, 122, 107, 0.15);
+  background: rgba(255, 122, 107, 0.1);
+  color: #ff7a6b;
+}
+
+.database-card__copy {
+  min-width: 0;
+}
+
+.database-card__title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.database-card__title-row h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.79rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.database-card__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent);
+  font-size: 0.6rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.database-card__badge::before {
+  width: 0.34rem;
+  height: 0.34rem;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 7px currentColor;
+  content: '';
+}
+
+.database-card.is-offline .database-card__badge {
+  color: #ff7a6b;
+}
+
+.database-card__copy p {
+  overflow: hidden;
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 0.62rem;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.database-card__facts {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  min-width: 0;
+  margin: 0;
+}
+
+.database-card__facts div {
+  min-width: 0;
+}
+
+.database-card__facts dt {
+  color: var(--muted);
+  font-size: 0.57rem;
+  line-height: 1.3;
+  letter-spacing: 0.05em;
+}
+
+.database-card__facts dd {
+  overflow: hidden;
+  max-width: 11rem;
+  margin: 4px 0 0;
+  color: var(--text);
+  font-size: 0.69rem;
+  font-weight: 500;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .monitor-footer {
   display: flex;
   align-items: center;
@@ -1584,6 +1794,11 @@ onBeforeUnmount(() => {
   .monitor-detail-grid {
     grid-template-columns: 1fr;
   }
+
+  .database-card__facts {
+    justify-content: space-between;
+    width: 100%;
+  }
 }
 
 @media (max-width: 640px) {
@@ -1645,6 +1860,15 @@ onBeforeUnmount(() => {
   .host-facts div:nth-child(2) {
     padding-right: 0;
     border-right: 0;
+  }
+
+  .database-card {
+    padding: 12px 13px;
+  }
+
+  .database-card__facts {
+    justify-content: flex-start;
+    gap: 10px 18px;
   }
 
   .monitor-footer {

@@ -34,6 +34,15 @@
 - **自动刷新**：每 3 秒从 `GET ./api/server-status` 拉取一次本机指标，也支持手动刷新；接口不可用时会显示错误提示并保留上一次成功采集的数据，不会用随机假数据冒充服务器数据。
 - **数据来源**：Linux 下直接读取 `os`、`/proc/meminfo`、`/proc/net/dev`、根目录磁盘和 load average。开发服务器和 `vite preview` 自带监控接口；生产环境请使用 `npm run monitor` 同时提供静态页面与接口（见下方部署）。
 
+## 数据库接入（MySQL）
+
+- **连接方式**：[database.ts](server/database.ts) 使用 `mysql2` 连接池访问 MySQL，包含连接超时、参数化查询和统一的错误码处理。`/api/server-status` 会附带 `database` 状态，也可以用 `GET /api/database-status` 单独检查。
+- **监控页面**：状态监控页底部新增「数据库连接」卡片，显示连接状态、MySQL 版本、数据库名、账号、响应延迟、数据表数量以及是否使用 TLS 加密。
+- **本地配置**：连接参数从项目根目录的 `.env.local` 读取（已被 `.gitignore` 忽略），字段模板见 `.env.example`：`DB_HOST`、`DB_PORT`、`DB_USER`、`DB_PASSWORD`、`DB_NAME`、`DB_SSL`、`DB_SSL_CA`、`DB_SSL_SERVER_NAME`、`DB_SSL_REJECT_UNAUTHORIZED`。生产部署时也可以用 systemd 环境变量提供这些值。
+- **TLS**：远程 MySQL 的自签证书已保存为 `server/certs/mysql-ca.pem`，当前配置会校验证书并启用 TLS；服务器更换证书后需要同步更新 CA 证书和 `DB_SSL_SERVER_NAME`。不要把 `DB_SSL_REJECT_UNAUTHORIZED` 设为 `false` 作为长期方案。
+- **后续业务查询**：在 `server/database.ts` 导出的 `queryDatabase()` / `executeDatabase()` / `withDatabaseTransaction()` 上继续写参数化 SQL（事务用法类似 Java 的 `@Transactional`）或接入 Prisma/Drizzle；不要向浏览器暴露可执行任意 SQL 的接口。当前 `app_db` 暂无业务表，因此页面会如实显示 0 张表。
+- **安全建议**：MySQL 的 `developer@%` 目前可验证登录并有 `app_db` 全部权限，公网部署时建议把 3306 仅放行给后端服务器 IP，并按业务进一步收紧账号权限。
+
 ## 本地运行
 
 需要 Node.js `^22.18.0` 或 `>=24.12.0`。
@@ -42,6 +51,8 @@
 npm install
 npm run dev
 ```
+
+首次运行请先将 `.env.example` 复制为 `.env.local` 并填写 MySQL 连接信息；`.env.local` 不会进入 Git。
 
 打开终端输出的本地地址（默认 `http://localhost:5173/`）；个人导航页可直接访问 `http://localhost:5173/#/guide`，状态监控页为 `http://localhost:5173/#/monitor`。开发模式的监控接口为 `http://localhost:5173/api/server-status`。
 
@@ -90,7 +101,9 @@ src/
     └── navigation/               # 5 张导航分类免费背景图
 
 server/
+├── database.ts                  # MySQL 连接池、数据库状态检查与参数化查询
 ├── systemMetrics.ts             # Linux 指标采集与 /api/server-status 处理
+├── certs/mysql-ca.pem           # 当前 MySQL TLS CA 证书（公开证书，不含私钥）
 └── monitor-server.ts            # 生产用静态资源 + 监控接口服务
 ```
 

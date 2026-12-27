@@ -5,6 +5,9 @@ import type { Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
 
+import { serveDatabaseStatus } from './server/database.ts'
+import { serveHotNews } from './server/hotNews.ts'
+import { serveQqMusic } from './server/qqMusic.ts'
 import { serveServerStatus } from './server/systemMetrics.ts'
 
 function serverStatusApi(): Plugin {
@@ -14,10 +17,28 @@ function serverStatusApi(): Plugin {
       server.middlewares.use('/api/server-status', (req, res) => {
         void serveServerStatus(req, res)
       })
+      server.middlewares.use('/api/database-status', (req, res) => {
+        void serveDatabaseStatus(req, res)
+      })
+      server.middlewares.use('/api/qqmusic', (req, res) => {
+        void serveQqMusic(req, res)
+      })
+      server.middlewares.use('/api/hot-news', (req, res) => {
+        void serveHotNews(req, res)
+      })
     },
     configurePreviewServer(server) {
       server.middlewares.use('/api/server-status', (req, res) => {
         void serveServerStatus(req, res)
+      })
+      server.middlewares.use('/api/database-status', (req, res) => {
+        void serveDatabaseStatus(req, res)
+      })
+      server.middlewares.use('/api/qqmusic', (req, res) => {
+        void serveQqMusic(req, res)
+      })
+      server.middlewares.use('/api/hot-news', (req, res) => {
+        void serveHotNews(req, res)
       })
     },
   }

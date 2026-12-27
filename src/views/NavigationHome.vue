@@ -5,7 +5,10 @@ import {
   ArrowRight,
   ArrowUpRight,
   CalendarDays,
+  Flame,
   Globe2,
+  LoaderCircle,
+  RefreshCw,
   Search,
 } from 'lucide-vue-next'
 import {
@@ -26,6 +29,39 @@ const activeIndex = ref(0)
 const activeProviderId = ref<SearchProvider['id']>(defaultSearchProviderId)
 const query = ref('')
 let clockTimer: number | undefined
+
+type HotNewsCategoryId = 'realtime' | 'tech' | 'world' | 'ai' | 'sports' | 'livelihood'
+
+interface HotNewsItem {
+  rank: number
+  title: string
+  url: string
+  hotScore: string | null
+  tag: string | null
+}
+
+const hotNewsCategories: readonly { id: HotNewsCategoryId; label: string }[] = [
+  { id: 'realtime', label: '实时' },
+  { id: 'tech', label: '科技' },
+  { id: 'world', label: '国际' },
+  { id: 'ai', label: 'AI' },
+  { id: 'sports', label: '体育' },
+  { id: 'livelihood', label: '民生' },
+]
+
+const searchBoxRef = ref<HTMLElement | null>(null)
+const hotNewsOpen = ref(false)
+const activeHotCategory = ref<HotNewsCategoryId>('realtime')
+const hotNewsLoading = ref(false)
+const hotNewsError = ref<string | null>(null)
+const hotNewsCache = ref<Partial<Record<HotNewsCategoryId, { source: string; items: HotNewsItem[] }>>>({})
+
+const hotNewsSource = computed(
+  () => hotNewsCache.value[activeHotCategory.value]?.source ?? '实时热点',
+)
+const hotNewsItems = computed(
+  () => hotNewsCache.value[activeHotCategory.value]?.items ?? [],
+)
 
 const activeCategory = computed(
   () => navCategories[activeIndex.value] ?? navCategories[0]!,
@@ -67,9 +103,81 @@ function selectProvider(id: SearchProvider['id']) {
   activeProviderId.value = id
 }
 
+async function loadHotNews(force = false, category: HotNewsCategoryId = activeHotCategory.value) {
+  if (!force && (hotNewsCache.value[category]?.items.length ?? 0) > 0) return
+
+  hotNewsLoading.value = true
+  hotNewsError.value = null
+  try {
+    const params = new URLSearchParams({
+      category,
+      limit: '10',
+    })
+    if (force) params.set('refresh', '1')
+    const response = await fetch(`/api/hot-news?${params.toString()}`, { cache: 'no-store' })
+    const data = (await response.json()) as {
+      source?: string
+      items?: HotNewsItem[]
+      error?: string
+    }
+    if (!response.ok) {
+      throw new Error(data.error || `请求失败 (${response.status})`)
+    }
+    hotNewsCache.value = {
+      ...hotNewsCache.value,
+      [category]: {
+        source: data.source || '实时热点',
+        items: Array.isArray(data.items) ? data.items.slice(0, 10) : [],
+      },
+    }
+  } catch (error) {
+    if (activeHotCategory.value === category) {
+      hotNewsError.value = error instanceof Error ? error.message : '暂时无法加载热点新闻'
+    }
+  } finally {
+    if (activeHotCategory.value === category) {
+      hotNewsLoading.value = false
+    }
+  }
+}
+
+function selectHotCategory(category: HotNewsCategoryId) {
+  activeHotCategory.value = category
+  hotNewsError.value = null
+  void loadHotNews(false, category)
+}
+
+function openHotNews() {
+  hotNewsOpen.value = true
+  void loadHotNews(false, activeHotCategory.value)
+}
+
+function searchHotItem(title: string) {
+  query.value = title
+  hotNewsOpen.value = false
+  const target = `${activeProvider.value.searchUrl}${encodeURIComponent(title)}`
+  window.open(target, '_blank', 'noopener,noreferrer')
+}
+
+function handleSearchOutsidePointer(event: PointerEvent) {
+  if (!hotNewsOpen.value) return
+  const box = searchBoxRef.value
+  const target = event.target
+  if (box && target instanceof Node && !box.contains(target)) {
+    hotNewsOpen.value = false
+  }
+}
+
+function handleSearchKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && hotNewsOpen.value) {
+    hotNewsOpen.value = false
+  }
+}
+
 function submitSearch() {
   const keyword = query.value.trim()
   if (!keyword) return
+  hotNewsOpen.value = false
   const target = `${activeProvider.value.searchUrl}${encodeURIComponent(keyword)}`
   window.open(target, '_blank', 'noopener,noreferrer')
 }
@@ -134,10 +242,14 @@ onMounted(() => {
   document.title = '我的导航 · Daily Launchpad'
   refreshClock()
   clockTimer = window.setInterval(refreshClock, 1000)
+  document.addEventListener('pointerdown', handleSearchOutsidePointer)
+  document.addEventListener('keydown', handleSearchKeydown)
 })
 
 onBeforeUnmount(() => {
   if (clockTimer !== undefined) window.clearInterval(clockTimer)
+  document.removeEventListener('pointerdown', handleSearchOutsidePointer)
+  document.removeEventListener('keydown', handleSearchKeydown)
   document.title = GALLERY_TITLE
 })
 </script>
@@ -172,7 +284,12 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <form class="nav-search" role="search" @submit.prevent="submitSearch">
+        <form
+          ref="searchBoxRef"
+          class="nav-search"
+          role="search"
+          @submit.prevent="submitSearch"
+        >
           <div class="nav-search__providers" role="group" aria-label="选择搜索服务">
             <button
               v-for="provider in searchProviders"
@@ -201,11 +318,108 @@ onBeforeUnmount(() => {
               autocomplete="off"
               :placeholder="searchPlaceholder"
               aria-label="搜索关键词"
+              :aria-expanded="hotNewsOpen"
+              @focus="openHotNews"
+              @click="openHotNews"
             />
             <button class="nav-search__submit" type="submit" aria-label="开始搜索" title="搜索">
               <ArrowUpRight :size="20" :stroke-width="2.1" aria-hidden="true" />
             </button>
           </div>
+
+          <Transition name="hot-news">
+            <section
+              v-if="hotNewsOpen"
+              class="hot-news-panel"
+              aria-label="最近十条热点新闻"
+            >
+              <div class="hot-news-panel__head">
+                <div class="hot-news-panel__title">
+                  <Flame :size="15" :stroke-width="2" aria-hidden="true" />
+                  <span>热点</span>
+                  <span class="hot-news-panel__source">{{ hotNewsSource }}</span>
+                </div>
+                <button
+                  type="button"
+                  class="hot-news-panel__refresh"
+                  title="刷新当前分类热点"
+                  aria-label="刷新热点新闻"
+                  :disabled="hotNewsLoading"
+                  @click="loadHotNews(true, activeHotCategory)"
+                >
+                  <RefreshCw
+                    :size="14"
+                    :stroke-width="2"
+                    :class="{ 'is-spinning': hotNewsLoading }"
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
+
+              <div class="hot-news-tabs" role="tablist" aria-label="热点新闻分类">
+                <button
+                  v-for="cat in hotNewsCategories"
+                  :key="cat.id"
+                  type="button"
+                  role="tab"
+                  class="hot-news-tab"
+                  :aria-selected="activeHotCategory === cat.id"
+                  @click="selectHotCategory(cat.id)"
+                >
+                  {{ cat.label }}
+                </button>
+              </div>
+
+              <div v-if="hotNewsLoading && hotNewsItems.length === 0" class="hot-news-panel__state">
+                <LoaderCircle class="is-spinning" :size="16" aria-hidden="true" />
+                <span>正在获取最新热点…</span>
+              </div>
+
+              <div v-else-if="hotNewsError && hotNewsItems.length === 0" class="hot-news-panel__state is-error">
+                <span>{{ hotNewsError }}</span>
+                <button type="button" class="hot-news-panel__retry" @click="loadHotNews(true)">
+                  重试
+                </button>
+              </div>
+
+              <ol v-else class="hot-news-list">
+                <li
+                  v-for="item in hotNewsItems"
+                  :key="`${item.rank}-${item.title}`"
+                  class="hot-news-item"
+                >
+                  <a
+                    class="hot-news-link"
+                    :href="`https://www.bing.com/search?q=${encodeURIComponent(item.title)}`"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    @click="hotNewsOpen = false"
+                  >
+                    <span
+                      class="hot-news-link__rank"
+                      :class="`is-rank-${item.rank <= 3 ? item.rank : 'other'}`"
+                    >
+                      {{ item.rank }}
+                    </span>
+                    <span class="hot-news-link__title">{{ item.title }}</span>
+                    <span v-if="item.tag" class="hot-news-link__tag">{{ item.tag }}</span>
+                    <span v-if="item.hotScore" class="hot-news-link__score">
+                      {{ item.hotScore }}
+                    </span>
+                  </a>
+                  <button
+                    type="button"
+                    class="hot-news-item__search"
+                    :title="`用 ${activeProvider.name} 搜索`"
+                    :aria-label="`用 ${activeProvider.name} 搜索：${item.title}`"
+                    @click="searchHotItem(item.title)"
+                  >
+                    <Search :size="13" :stroke-width="2" aria-hidden="true" />
+                  </button>
+                </li>
+              </ol>
+            </section>
+          </Transition>
         </form>
       </header>
 
@@ -408,12 +622,12 @@ onBeforeUnmount(() => {
   z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: clamp(20px, 3.2vh, 34px);
+  gap: clamp(16px, 2.5vh, 28px);
   width: 100%;
   max-width: 1440px;
   min-height: 100%;
   margin: 0 auto;
-  padding: clamp(24px, 4.2vh, 44px) clamp(24px, 4.4vw, 64px) clamp(18px, 3vh, 28px);
+  padding: clamp(72px, 8.5vh, 92px) clamp(24px, 4.4vw, 64px) clamp(18px, 3vh, 28px);
 }
 
 .nav-header {
@@ -485,6 +699,8 @@ onBeforeUnmount(() => {
 }
 
 .nav-search {
+  position: relative;
+  z-index: 25;
   display: flex;
   flex: 0 1 560px;
   flex-direction: column;
@@ -609,6 +825,294 @@ onBeforeUnmount(() => {
 .nav-search__submit:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
+}
+
+.hot-news-panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 24px;
+  background: rgba(11, 16, 15, 0.9);
+  box-shadow:
+    0 28px 70px -20px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  -webkit-backdrop-filter: blur(28px) saturate(1.25);
+  backdrop-filter: blur(28px) saturate(1.25);
+}
+
+.hot-news-enter-active,
+.hot-news-leave-active {
+  transition:
+    opacity 0.2s ease,
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hot-news-enter-from,
+.hot-news-leave-to {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.985);
+}
+
+.hot-news-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px 9px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.hot-news-panel__title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.hot-news-panel__title svg {
+  color: var(--accent);
+}
+
+.hot-news-panel__source {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 500;
+}
+
+.hot-news-panel__refresh {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.hot-news-panel__refresh:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--accent);
+}
+
+.hot-news-panel__refresh:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.hot-news-tabs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 12px 6px;
+  overflow-x: auto;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  scrollbar-width: none;
+}
+
+.hot-news-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.hot-news-tab {
+  flex: none;
+  padding: 4px 11px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.hot-news-tab:hover {
+  color: var(--text);
+}
+
+.hot-news-tab[aria-selected='true'] {
+  border-color: rgba(var(--accent-rgb), 0.45);
+  background: rgba(var(--accent-rgb), 0.16);
+  color: var(--accent);
+}
+
+.hot-news-panel__state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 110px;
+  padding: 16px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.hot-news-panel__state.is-error {
+  color: #fca5a5;
+}
+
+.hot-news-panel__retry {
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.hot-news-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(390px, 54vh);
+  margin: 0;
+  padding: 8px;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+.hot-news-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hot-news-link {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 7px 9px;
+  border-radius: 12px;
+  color: var(--text);
+  text-decoration: none;
+  transition: background-color 0.2s ease;
+}
+
+.hot-news-link:hover {
+  background: rgba(255, 255, 255, 0.075);
+}
+
+.hot-news-link__rank {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.hot-news-link__rank.is-rank-1 {
+  background: rgba(255, 107, 107, 0.2);
+  color: #ff8585;
+}
+
+.hot-news-link__rank.is-rank-2 {
+  background: rgba(255, 179, 71, 0.2);
+  color: #ffc266;
+}
+
+.hot-news-link__rank.is-rank-3 {
+  background: rgba(var(--accent-rgb), 0.2);
+  color: var(--accent);
+}
+
+.hot-news-link__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.hot-news-link__tag {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(var(--accent-rgb), 0.16);
+  color: var(--accent);
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+
+.hot-news-link__score {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.hot-news-item__search {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0;
+  cursor: pointer;
+  transition:
+    opacity 0.18s ease,
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.hot-news-item:hover .hot-news-item__search,
+.hot-news-item__search:focus-visible {
+  opacity: 1;
+}
+
+.hot-news-item__search:hover {
+  background: rgba(var(--accent-rgb), 0.16);
+  color: var(--accent);
+}
+
+.is-spinning {
+  animation: hot-spin 1s linear infinite;
+}
+
+@keyframes hot-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .nav-main {
@@ -1073,8 +1577,8 @@ onBeforeUnmount(() => {
 
 @media (max-height: 720px) and (min-width: 961px) {
   .nav-shell {
-    gap: 18px;
-    padding-top: 22px;
+    gap: 14px;
+    padding-top: 66px;
     padding-bottom: 16px;
   }
 
@@ -1141,8 +1645,8 @@ onBeforeUnmount(() => {
 
 @media (max-width: 960px) {
   .nav-shell {
-    gap: 24px;
-    padding: 24px 24px 22px;
+    gap: 22px;
+    padding: 64px 24px 22px;
   }
 
   .nav-header {
@@ -1167,8 +1671,8 @@ onBeforeUnmount(() => {
 
 @media (max-width: 620px) {
   .nav-shell {
-    gap: 20px;
-    padding: 20px 18px 18px;
+    gap: 18px;
+    padding: 54px 18px 18px;
   }
 
   .nav-header {

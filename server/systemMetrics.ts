@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 
+import { checkDatabase } from './database.ts'
 import type {
   DiskMetrics,
   LoadMetrics,
@@ -226,11 +227,12 @@ export async function collectServerStatus(): Promise<ServerStatusData> {
   const cpus = os.cpus()
   const cores = Math.max(1, cpus.length)
   const cpuModel = (cpus[0]?.model ?? 'Unknown processor').replace(/\s+/g, ' ').trim()
+  const [disk, database] = await Promise.all([sampleDisk(), checkDatabase()])
 
   const metrics: ServerMetrics = {
     cpuPercent: sampleCpuPercent(),
     memory: sampleMemory(),
-    disk: await sampleDisk(),
+    disk,
     load: sampleLoad(cores),
     network: sampleNetwork(),
   }
@@ -248,6 +250,7 @@ export async function collectServerStatus(): Promise<ServerStatusData> {
       cores,
     },
     metrics,
+    database,
   }
 }
 

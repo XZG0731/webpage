@@ -3,6 +3,9 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { closeDatabase, serveDatabaseStatus } from './database.ts'
+import { serveHotNews } from './hotNews.ts'
+import { serveQqMusic } from './qqMusic.ts'
 import { serveServerStatus } from './systemMetrics.ts'
 
 const serverDirectory = path.dirname(fileURLToPath(import.meta.url))
@@ -48,6 +51,21 @@ const server = createServer(async (req, res) => {
 
   if (requestUrl.pathname === '/api/server-status') {
     await serveServerStatus(req, res)
+    return
+  }
+
+  if (requestUrl.pathname === '/api/database-status') {
+    await serveDatabaseStatus(req, res)
+    return
+  }
+
+  if (requestUrl.pathname === '/api/qqmusic' || requestUrl.pathname.startsWith('/api/qqmusic/')) {
+    await serveQqMusic(req, res)
+    return
+  }
+
+  if (requestUrl.pathname === '/api/hot-news') {
+    await serveHotNews(req, res)
     return
   }
 
@@ -105,7 +123,11 @@ server.listen(port, host, () => {
 })
 
 function closeServer() {
-  server.close(() => process.exit(0))
+  server.close(() => {
+    void closeDatabase()
+      .catch(() => undefined)
+      .finally(() => process.exit(0))
+  })
 }
 
 process.on('SIGINT', closeServer)

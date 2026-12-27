@@ -38,6 +38,19 @@ export interface NetworkMetrics {
   txBytesPerSecond: number
 }
 
+export interface DatabaseStatusData {
+  checkedAt: string
+  connected: boolean
+  database: string
+  account: string | null
+  version: string | null
+  latencyMs: number | null
+  ssl: boolean
+  tableCount: number | null
+  tables: string[]
+  error: string | null
+}
+
 export interface ServerMetrics {
   cpuPercent: number
   memory: MemoryMetrics
@@ -50,4 +63,5 @@ export interface ServerStatusData {
   generatedAt: string
   host: ServerHostInfo
   metrics: ServerMetrics
+  database: DatabaseStatusData
 }

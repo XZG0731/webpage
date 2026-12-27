@@ -64,12 +64,12 @@ export interface SearchProvider {
 
 /** 搜索服务。调整顺序会同步改变顶部切换按钮的顺序。 */
 export const searchProviders: readonly SearchProvider[] = [
-  { id: 'google', name: 'Google', searchUrl: 'https://www.google.com/search?q=' },
   { id: 'bing', name: 'Bing', searchUrl: 'https://www.bing.com/search?q=' },
+  { id: 'google', name: 'Google', searchUrl: 'https://www.google.com/search?q=' },
   { id: 'baidu', name: '百度', searchUrl: 'https://www.baidu.com/s?wd=' },
 ]
 
-export const defaultSearchProviderId: SearchProvider['id'] = 'google'
+export const defaultSearchProviderId: SearchProvider['id'] = 'bing'
 
 /**
  * 个人导航数据。

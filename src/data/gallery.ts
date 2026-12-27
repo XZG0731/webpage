@@ -3,11 +3,6 @@ import exploreImage from '@/assets/gallery/02-explore.webp'
 import travelImage from '@/assets/gallery/03-guide.webp'
 import achieveImage from '@/assets/gallery/04-achieve.webp'
 import imgImage from '@/assets/gallery/05-sports.webp'
-import relaxMusic from '@/assets/music/01-geography.mp3'
-import exploreMusic from '@/assets/music/02-explore.mp3'
-import travelMusic from '@/assets/music/03-travel.mp3'
-import achieveMusic from '@/assets/music/04-achieve.mp3'
-import dareMusic from '@/assets/music/05-sports.mp3'
 
 export interface GalleryItem {
   id: string
@@ -15,7 +10,6 @@ export interface GalleryItem {
   title: string
   description: string
   image: string
-  music: string
   destination?: string
 }
 
@@ -26,7 +20,6 @@ export const galleryItems: readonly GalleryItem[] = [
     title: 'Relax',
     description: 'Escape into peaceful forests and enjoy the calm beauty of nature.',
     image: relaxImage,
-    music: relaxMusic,
   },
   {
     id: 'adventure',
@@ -34,7 +27,6 @@ export const galleryItems: readonly GalleryItem[] = [
     title: 'Explore',
     description: 'Discover new places, cultures and experiences around the world.',
     image: exploreImage,
-    music: exploreMusic,
   },
   {
     id: 'journey',
@@ -42,7 +34,6 @@ export const galleryItems: readonly GalleryItem[] = [
     title: 'Travel',
     description: 'Create unforgettable memories in beautiful destinations.',
     image: travelImage,
-    music: travelMusic,
     destination: '#/guide',
   },
   {
@@ -51,7 +42,6 @@ export const galleryItems: readonly GalleryItem[] = [
     title: 'Achieve',
     description: 'Turn your goals into reality through dedication and focus.',
     image: achieveImage,
-    music: achieveMusic,
   },
   {
     id: 'courage',
@@ -59,6 +49,5 @@ export const galleryItems: readonly GalleryItem[] = [
     title: 'Dare',
     description: 'Take risks, embrace opportunities and grow beyond limits.',
     image: imgImage,
-    music: dareMusic,
   },
 ]
