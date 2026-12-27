@@ -708,28 +708,37 @@ onBeforeUnmount(() => {
 .history-backdrop__glow {
   position: absolute;
   border-radius: 50%;
-  filter: blur(90px);
-  transition: background-color 0.8s ease;
+  transition: opacity 0.6s ease;
 }
 
 .history-backdrop__glow--top {
   top: -18vh;
   right: -8vw;
-  width: 52vw;
-  height: 52vw;
-  max-width: 720px;
-  max-height: 720px;
-  background: rgba(var(--era-accent-rgb), 0.16);
+  width: 64vw;
+  height: 64vw;
+  max-width: 820px;
+  max-height: 820px;
+  background: radial-gradient(
+    circle,
+    rgba(var(--era-accent-rgb), 0.22) 0%,
+    rgba(var(--era-accent-rgb), 0.06) 42%,
+    transparent 72%
+  );
 }
 
 .history-backdrop__glow--bottom {
   bottom: -22vh;
   left: -10vw;
-  width: 48vw;
-  height: 48vw;
-  max-width: 680px;
-  max-height: 680px;
-  background: rgba(var(--era-accent-rgb), 0.11);
+  width: 60vw;
+  height: 60vw;
+  max-width: 780px;
+  max-height: 780px;
+  background: radial-gradient(
+    circle,
+    rgba(var(--era-accent-rgb), 0.16) 0%,
+    rgba(var(--era-accent-rgb), 0.04) 44%,
+    transparent 72%
+  );
 }
 
 .history-backdrop__veil {
@@ -2014,6 +2023,45 @@ onBeforeUnmount(() => {
     align-items: flex-start;
     text-align: left;
   }
+}
+
+:global(:root[data-device='mobile']) .history-backdrop__photo {
+  filter: brightness(0.24) saturate(0.75);
+  transform: none;
+}
+
+:global(:root[data-device='mobile']) .history-back,
+:global(:root[data-device='mobile']) .phase-pill,
+:global(:root[data-device='mobile']) .macro-rail,
+:global(:root[data-device='mobile']) .era-card,
+:global(:root[data-device='mobile']) .detail-overlay,
+:global(:root[data-device='mobile']) .detail-sheet__topbar,
+:global(:root[data-device='mobile']) .detail-media-card__badge {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:global(:root[data-device='mobile']) .history-back,
+:global(:root[data-device='mobile']) .phase-pill {
+  background: rgba(14, 18, 26, 0.92);
+}
+
+:global(:root[data-device='mobile']) .macro-rail,
+:global(:root[data-device='mobile']) .era-card {
+  background: rgba(13, 17, 24, 0.92);
+}
+
+:global(:root[data-device='mobile']) .detail-overlay {
+  background: rgba(4, 6, 10, 0.92);
+}
+
+:global(:root[data-device='mobile']) .detail-sheet__topbar {
+  background: rgba(11, 14, 20, 0.98);
+}
+
+:global(:root[data-device='mobile']) .era-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
 }
 
 @media (prefers-reduced-motion: reduce) {

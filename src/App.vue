@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import GalleryPanel from '@/components/GalleryPanel.vue'
 import QqMusicPlayer from '@/components/QqMusicPlayer.vue'
+import { useDevice } from '@/composables/useDevice'
 import { galleryItems, type GalleryItem } from '@/data/gallery'
-import HistoryHome from '@/views/HistoryHome.vue'
-import MonitorHome from '@/views/MonitorHome.vue'
-import NavigationHome from '@/views/NavigationHome.vue'
+
+const HistoryHome = defineAsyncComponent(() => import('@/views/HistoryHome.vue'))
+const MonitorHome = defineAsyncComponent(() => import('@/views/MonitorHome.vue'))
+const NavigationHome = defineAsyncComponent(() => import('@/views/NavigationHome.vue'))
+
+const { isMobile } = useDevice()
 
 const selectedIndex = ref(0)
 const hoveredIndex = ref<number | null>(null)
@@ -136,6 +140,7 @@ async function openDestination(panelIndex: number, targetView: AppView, targetHa
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   if (
+    isMobile.value ||
     !rect ||
     !sourceImage ||
     !sourceImage.naturalWidth ||
@@ -523,6 +528,17 @@ onBeforeUnmount(() => {
   .gallery {
     flex-direction: column;
   }
+}
+
+:global(:root[data-device='mobile']) .gallery-backdrop__image {
+  filter: none;
+  transform: none;
+  opacity: 0.32;
+}
+
+:global(:root[data-device='mobile']) .backdrop-enter-active,
+:global(:root[data-device='mobile']) .backdrop-leave-active {
+  transition-duration: 0.3s;
 }
 
 @media (prefers-reduced-motion: reduce) {

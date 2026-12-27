@@ -138,7 +138,7 @@ onBeforeUnmount(() => lightResizeObserver?.disconnect())
     @blur="handleBlur"
     @keydown="handleKeydown"
   >
-    <img class="gallery-panel__image" :src="image" alt="" draggable="false" />
+    <img class="gallery-panel__image" :src="image" alt="" draggable="false" decoding="async" />
     <span class="gallery-panel__overlay" aria-hidden="true" />
     <span class="gallery-panel__light" aria-hidden="true" />
     <span class="gallery-panel__number" aria-hidden="true">{{ number }}</span>
@@ -394,6 +394,22 @@ onBeforeUnmount(() => lightResizeObserver?.disconnect())
     right: 1.125rem;
     font-size: 2.25rem;
   }
+}
+
+:global(:root[data-device='mobile']) .gallery-panel {
+  transition: flex-grow 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:global(:root[data-device='mobile']) .gallery-panel__image {
+  transition: transform 0.36s ease;
+}
+
+:global(:root[data-device='mobile']) .gallery-panel.is-open .gallery-panel__image {
+  transform: scale(1.03);
+}
+
+:global(:root[data-device='mobile']) .gallery-panel__light {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

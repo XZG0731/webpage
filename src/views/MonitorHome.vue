@@ -1910,6 +1910,20 @@ onBeforeUnmount(() => {
   }
 }
 
+:global(:root[data-device='mobile']) .monitor-backdrop__glow {
+  filter: none;
+}
+
+:global(:root[data-device='mobile']) .monitor-refresh,
+:global(:root[data-device='mobile']) .monitor-connection,
+:global(:root[data-device='mobile']) .metric-card,
+:global(:root[data-device='mobile']) .service-card,
+:global(:root[data-device='mobile']) .database-card,
+:global(:root[data-device='mobile']) .monitor-footer__button {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .monitor-brand__mark,
   .monitor-refresh,

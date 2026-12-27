@@ -1795,6 +1795,24 @@ onBeforeUnmount(() => {
   }
 }
 
+:global(:root[data-device='mobile']) .nav-search,
+:global(:root[data-device='mobile']) .hot-news-panel,
+:global(:root[data-device='mobile']) .category-card__icon,
+:global(:root[data-device='mobile']) .category-card__panel,
+:global(:root[data-device='mobile']) .nav-back {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:global(:root[data-device='mobile']) .nav-search,
+:global(:root[data-device='mobile']) .category-card__panel {
+  background: rgba(12, 17, 17, 0.92);
+}
+
+:global(:root[data-device='mobile']) .hot-news-panel {
+  background: rgba(11, 16, 16, 0.97);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nav-background-enter-active,
   .nav-background-leave-active,

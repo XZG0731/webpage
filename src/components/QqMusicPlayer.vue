@@ -1889,4 +1889,17 @@ onBeforeUnmount(() => {
     display: none;
   }
 }
+
+:global(:root[data-device='mobile']) .qq-bar,
+:global(:root[data-device='mobile']) .qq-drawer,
+:global(:root[data-device='mobile']) .qq-popover {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: rgba(12, 16, 18, 0.95);
+}
+
+:global(:root[data-device='mobile']) .qq-drawer__backdrop {
+  filter: none;
+  opacity: 0.18;
+}
 </style>
