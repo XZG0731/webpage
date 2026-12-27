@@ -572,7 +572,7 @@ export function useEraAudio() {
     if (audioFileUrl) {
       stopEraSound(true)
       const audio = new Audio(audioFileUrl)
-      audio.volume = 0.26
+      audio.volume = 0.14
       currentAudioElement = audio
       activeSoundId.value = eraId
       audioBlocked.value = false
@@ -625,7 +625,7 @@ export function useEraAudio() {
     const masterGain = ctx.createGain()
     const now = ctx.currentTime
     masterGain.gain.setValueAtTime(0.0001, now)
-    masterGain.gain.linearRampToValueAtTime(0.14, now + 0.25)
+    masterGain.gain.linearRampToValueAtTime(0.26, now + 0.25)
     masterGain.connect(ctx.destination)
 
     const playback: ActivePlayback = {
