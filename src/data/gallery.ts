@@ -1,7 +1,7 @@
 import relaxImage from '@/assets/gallery/01-relax.webp'
-import technologyImage from '@/assets/gallery/02-technology.jpg'
+import technologyImage from '@/assets/gallery/02-technology.webp'
 import travelImage from '@/assets/gallery/03-guide.webp'
-import historyImage from '@/assets/gallery/04-history.jpg'
+import historyImage from '@/assets/gallery/04-history.webp'
 import imgImage from '@/assets/gallery/05-sports.webp'
 
 export interface GalleryItem {

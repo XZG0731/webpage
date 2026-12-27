@@ -13,7 +13,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-vue-next'
-import historyBackdrop from '@/assets/gallery/04-history.jpg'
+import historyBackdrop from '@/assets/gallery/04-history.webp'
 import HistoryResourcesBar from '@/components/HistoryResourcesBar.vue'
 import WorldHistoryGlobe from '@/components/WorldHistoryGlobe.vue'
 import { useEraAudio } from '@/composables/useEraAudio'

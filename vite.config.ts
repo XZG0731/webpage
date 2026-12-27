@@ -45,17 +45,20 @@ function serverStatusApi(): Plugin {
 }
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   // 相对资源路径，配合 hash 路由后可直接部署到 GitHub Pages 等子目录。
   base: './',
   plugins: [
     vue(),
-    vueDevTools(),
+    ...(command === 'serve' ? [vueDevTools()] : []),
     serverStatusApi(),
   ],
+  build: {
+    target: 'es2020',
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
-})
+}))

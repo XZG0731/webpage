@@ -240,7 +240,15 @@ onBeforeUnmount(() => {
   >
     <span class="gallery-panel__stage" aria-hidden="true">
       <span ref="parallaxElement" class="gallery-panel__parallax">
-        <img class="gallery-panel__image" :src="image" alt="" draggable="false" decoding="async" />
+        <img
+          class="gallery-panel__image"
+          :src="image"
+          alt=""
+          draggable="false"
+          decoding="async"
+          :loading="index === 0 ? 'eager' : 'lazy'"
+          :fetchpriority="index === 0 ? 'high' : 'low'"
+        />
       </span>
     </span>
     <span class="gallery-panel__overlay" aria-hidden="true" />

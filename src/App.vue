@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import GalleryPanel from '@/components/GalleryPanel.vue'
-import QqMusicPlayer from '@/components/QqMusicPlayer.vue'
 import { useDevice } from '@/composables/useDevice'
 import { galleryItems, type GalleryItem } from '@/data/gallery'
 
+const QqMusicPlayer = defineAsyncComponent(() => import('@/components/QqMusicPlayer.vue'))
 const HistoryHome = defineAsyncComponent(() => import('@/views/HistoryHome.vue'))
 const MonitorHome = defineAsyncComponent(() => import('@/views/MonitorHome.vue'))
 const NavigationHome = defineAsyncComponent(() => import('@/views/NavigationHome.vue'))
