@@ -80,9 +80,12 @@ let stageWidth = 520
 let stageHeight = 520
 let animationFrameId: number | null = null
 let lastTimestamp = 0
+let lastDrawTimestamp = 0
 let pulsePhase = 0
 let noticeTimer: number | undefined
 let resizeObserver: ResizeObserver | undefined
+let intersectionObserver: IntersectionObserver | undefined
+let isInViewport = true
 
 // Pointer drag state
 let activePointerId: number | null = null
@@ -482,16 +485,53 @@ function drawGlobe() {
   ctx.restore()
 }
 
+function shouldRunLoop() {
+  return !document.hidden && isInViewport && !props.modalOpen
+}
+
+function startGlobeLoop() {
+  if (animationFrameId !== null || !shouldRunLoop()) return
+  lastTimestamp = 0
+  lastDrawTimestamp = 0
+  animationFrameId = window.requestAnimationFrame(tick)
+}
+
+function stopGlobeLoop() {
+  if (animationFrameId !== null) {
+    window.cancelAnimationFrame(animationFrameId)
+    animationFrameId = null
+  }
+}
+
+function handleVisibilityChange() {
+  if (document.hidden) {
+    stopGlobeLoop()
+  } else {
+    startGlobeLoop()
+  }
+}
+
 function tick(timestamp: number) {
+  animationFrameId = null
+  if (!shouldRunLoop()) return
+
   const dt = lastTimestamp ? Math.min(0.05, (timestamp - lastTimestamp) / 1000) : 0.016
   lastTimestamp = timestamp
   pulsePhase += dt * 2.2
 
+  let isMoving = isDragging.value
+
   // Smooth zoom interpolation
-  zoomScale += (targetZoom - zoomScale) * Math.min(1, dt * 8)
+  if (Math.abs(targetZoom - zoomScale) > 0.0005) {
+    zoomScale += (targetZoom - zoomScale) * Math.min(1, dt * 8)
+    isMoving = true
+  } else {
+    zoomScale = targetZoom
+  }
 
   if (!isDragging.value) {
     if (targetRotation) {
+      isMoving = true
       const dLon = normalizeLonDelta(targetRotation[0], rotation[0])
       const dLat = targetRotation[1] - rotation[1]
       const factor = Math.min(1, dt * 5.2)
@@ -505,6 +545,7 @@ function tick(timestamp: number) {
         targetRotation = null
       }
     } else if (Math.abs(velocity[0]) > 0.02 || Math.abs(velocity[1]) > 0.02) {
+      isMoving = true
       rotation = [
         (rotation[0] + velocity[0]) % 360,
         clampLat(rotation[1] + velocity[1]),
@@ -517,11 +558,18 @@ function tick(timestamp: number) {
       !props.modalOpen &&
       !hoveredCountry.value
     ) {
+      isMoving = true
       rotation = [(rotation[0] + dt * 5.5) % 360, rotation[1], 0]
     }
   }
 
-  drawGlobe()
+  // Full 60fps while moving/interacting; throttle idle pulse redraws to ~20fps
+  const minInterval = isMoving ? 0 : 50
+  if (timestamp - lastDrawTimestamp >= minInterval) {
+    lastDrawTimestamp = timestamp
+    drawGlobe()
+  }
+
   animationFrameId = window.requestAnimationFrame(tick)
 }
 
@@ -532,6 +580,7 @@ function updateStageSize() {
   if (rect.width > 0 && rect.height > 0) {
     stageWidth = rect.width
     stageHeight = rect.height
+    drawGlobe()
   }
 }
 
@@ -541,6 +590,17 @@ watch(
     const country = getCountryByIsoId(iso)
     if (country) {
       flyToCoordinates(country.coordinates, Math.max(targetZoom, 1.08))
+    }
+  },
+)
+
+watch(
+  () => props.modalOpen,
+  (open) => {
+    if (open) {
+      stopGlobeLoop()
+    } else {
+      startGlobeLoop()
     }
   },
 )
@@ -559,16 +619,33 @@ onMounted(() => {
   })
   if (canvasStageRef.value) {
     resizeObserver.observe(canvasStageRef.value)
+    if (typeof IntersectionObserver !== 'undefined') {
+      intersectionObserver = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0]
+          isInViewport = entry ? entry.isIntersecting : true
+          if (isInViewport) {
+            startGlobeLoop()
+          } else {
+            stopGlobeLoop()
+          }
+        },
+        { threshold: 0.01 },
+      )
+      intersectionObserver.observe(canvasStageRef.value)
+    }
   }
 
-  animationFrameId = window.requestAnimationFrame(tick)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+  drawGlobe()
+  startGlobeLoop()
 })
 
 onBeforeUnmount(() => {
+  stopGlobeLoop()
   resizeObserver?.disconnect()
-  if (animationFrameId !== null) {
-    window.cancelAnimationFrame(animationFrameId)
-  }
+  intersectionObserver?.disconnect()
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
   if (noticeTimer !== undefined) {
     window.clearTimeout(noticeTimer)
   }

@@ -1,3 +1,30 @@
+<script lang="ts">
+// Module-level shared offscreen radial glow sprite cache across all ThemeEffectCanvas instances
+const glowSpriteCache = new Map<string, HTMLCanvasElement>()
+
+function getGlowSprite(colorKey: string, inner: string, mid: string): HTMLCanvasElement {
+  const cached = glowSpriteCache.get(colorKey)
+  if (cached) return cached
+
+  const size = 64
+  const off = document.createElement('canvas')
+  off.width = size
+  off.height = size
+  const octx = off.getContext('2d')
+  if (octx) {
+    const half = size / 2
+    const g = octx.createRadialGradient(half, half, 0, half, half, half)
+    g.addColorStop(0, inner)
+    g.addColorStop(0.42, mid)
+    g.addColorStop(1, 'rgba(0,0,0,0)')
+    octx.fillStyle = g
+    octx.fillRect(0, 0, size, size)
+  }
+  glowSpriteCache.set(colorKey, off)
+  return off
+}
+</script>
+
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
@@ -28,31 +55,6 @@ const props = withDefaults(
 )
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
-
-// Shared offscreen radial glow sprite cache (zero per-frame gradient allocation!)
-const glowSpriteCache = new Map<string, HTMLCanvasElement>()
-
-function getGlowSprite(colorKey: string, inner: string, mid: string): HTMLCanvasElement {
-  const cached = glowSpriteCache.get(colorKey)
-  if (cached) return cached
-
-  const size = 64
-  const off = document.createElement('canvas')
-  off.width = size
-  off.height = size
-  const octx = off.getContext('2d')
-  if (octx) {
-    const half = size / 2
-    const g = octx.createRadialGradient(half, half, 0, half, half, half)
-    g.addColorStop(0, inner)
-    g.addColorStop(0.42, mid)
-    g.addColorStop(1, 'rgba(0,0,0,0)')
-    octx.fillStyle = g
-    octx.fillRect(0, 0, size, size)
-  }
-  glowSpriteCache.set(colorKey, off)
-  return off
-}
 
 function stampGlow(
   c: CanvasRenderingContext2D,

@@ -384,21 +384,38 @@ async function refresh() {
       activeRequest = undefined
       refreshing.value = false
       loading.value = false
-      pollTimer = window.setTimeout(() => {
-        pollTimer = undefined
-        void refresh()
-      }, REFRESH_INTERVAL_MS)
+      if (!document.hidden) {
+        pollTimer = window.setTimeout(() => {
+          pollTimer = undefined
+          void refresh()
+        }, REFRESH_INTERVAL_MS)
+      }
     }
+  }
+}
+
+function handleVisibilityChange() {
+  if (disposed) return
+  if (document.hidden) {
+    if (pollTimer !== undefined) {
+      window.clearTimeout(pollTimer)
+      pollTimer = undefined
+    }
+    activeRequest?.abort()
+  } else {
+    void refresh()
   }
 }
 
 onMounted(() => {
   document.title = PAGE_TITLE
+  document.addEventListener('visibilitychange', handleVisibilityChange)
   void refresh()
 })
 
 onBeforeUnmount(() => {
   disposed = true
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
   if (pollTimer !== undefined) window.clearTimeout(pollTimer)
   activeRequest?.abort()
   document.title = RESTORE_TITLE

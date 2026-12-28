@@ -36,6 +36,9 @@ const activeCategory = ref<'all' | ServiceCategory>('all')
 const copiedKey = ref<string | null>(null)
 let copiedTimer: number | null = null
 let pollTimer: number | null = null
+let activeController: AbortController | null = null
+let disposed = false
+const REQUEST_TIMEOUT_MS = 10000
 
 const categoryTabs: readonly { id: 'all' | ServiceCategory; label: string }[] = [
   { id: 'all', label: '全部服务' },
@@ -90,21 +93,51 @@ function isInternalHash(url: string) {
 }
 
 async function fetchStatus(manual = false) {
+  if (disposed) return
+
+  activeController?.abort()
+  const controller = new AbortController()
+  activeController = controller
+
   if (manual) refreshing.value = true
   else if (!data.value) loading.value = true
 
+  const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+
   try {
-    const res = await fetch('api/services-status', { cache: 'no-store' })
+    const res = await fetch('api/services-status', {
+      signal: controller.signal,
+      cache: 'no-store',
+    })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const json = (await res.json()) as ServicesStatusResponse
+    if (disposed || activeController !== controller) return
     data.value = json
     errorMessage.value = ''
   } catch (err) {
-    errorMessage.value =
-      err instanceof Error ? `无法获取服务状态（${err.message}）` : '无法获取服务状态'
+    if (disposed || activeController !== controller) return
+    if (controller.signal.aborted) {
+      errorMessage.value = '获取服务状态超时，请稍后重试'
+    } else {
+      errorMessage.value =
+        err instanceof Error ? `无法获取服务状态（${err.message}）` : '无法获取服务状态'
+    }
   } finally {
-    loading.value = false
-    refreshing.value = false
+    window.clearTimeout(timeoutId)
+    if (!disposed && activeController === controller) {
+      activeController = null
+      loading.value = false
+      refreshing.value = false
+    }
+  }
+}
+
+function handleVisibilityChange() {
+  if (disposed) return
+  if (document.hidden) {
+    activeController?.abort()
+  } else {
+    void fetchStatus()
   }
 }
 
@@ -124,6 +157,7 @@ async function copyCommand(key: string, command: string) {
 
 onMounted(() => {
   document.title = '服务监控与配置总览 · 本站服务'
+  document.addEventListener('visibilitychange', handleVisibilityChange)
   void fetchStatus()
   pollTimer = window.setInterval(() => {
     if (!document.hidden) void fetchStatus()
@@ -131,6 +165,9 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+  activeController?.abort()
   document.title = GALLERY_TITLE
   if (pollTimer !== null) window.clearInterval(pollTimer)
   if (copiedTimer !== null) window.clearTimeout(copiedTimer)

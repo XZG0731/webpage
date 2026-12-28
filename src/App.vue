@@ -5,11 +5,26 @@ import ThemeEffectCanvas from '@/components/ThemeEffectCanvas.vue'
 import { useDevice } from '@/composables/useDevice'
 import { galleryItems, type GalleryItem } from '@/data/gallery'
 
+const loadHistoryHome = () => import('@/views/HistoryHome.vue')
+const loadNavigationHome = () => import('@/views/NavigationHome.vue')
+
 const QqMusicPlayer = defineAsyncComponent(() => import('@/components/QqMusicPlayer.vue'))
-const HistoryHome = defineAsyncComponent(() => import('@/views/HistoryHome.vue'))
+const HistoryHome = defineAsyncComponent(loadHistoryHome)
 const MonitorHome = defineAsyncComponent(() => import('@/views/MonitorHome.vue'))
-const NavigationHome = defineAsyncComponent(() => import('@/views/NavigationHome.vue'))
+const NavigationHome = defineAsyncComponent(loadNavigationHome)
 const ServicesHome = defineAsyncComponent(() => import('@/views/ServicesHome.vue'))
+
+const preloadedDestinations = new Set<string>()
+function preloadDestination(destination?: string) {
+  if (!destination || preloadedDestinations.has(destination)) return
+  if (destination === '#/guide') {
+    preloadedDestinations.add(destination)
+    void loadNavigationHome()
+  } else if (destination === '#/history') {
+    preloadedDestinations.add(destination)
+    void loadHistoryHome()
+  }
+}
 
 const { isMobile } = useDevice()
 
@@ -72,10 +87,16 @@ function selectPanel(index: number) {
 
 function previewPanel(index: number | null) {
   hoveredIndex.value = index
+  if (index !== null) {
+    preloadDestination(galleryItems[index]?.destination)
+  }
 }
 
 function previewFocusedPanel(index: number | null) {
   focusedIndex.value = index
+  if (index !== null) {
+    preloadDestination(galleryItems[index]?.destination)
+  }
 }
 
 function panelNumber(index: number) {
