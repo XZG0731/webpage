@@ -557,7 +557,7 @@ onBeforeUnmount(() => {
       <footer class="nav-footer">
         <button type="button" class="nav-back" @click="emit('back')">
           <ArrowLeft :size="16" :stroke-width="1.8" aria-hidden="true" />
-          返回影像相册
+          返回主页
         </button>
         <p>Personal launchpad</p>
       </footer>

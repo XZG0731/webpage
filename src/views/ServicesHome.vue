@@ -191,7 +191,7 @@ onBeforeUnmount(() => {
           </button>
           <button type="button" class="nav-pill nav-pill--ghost" @click="emit('gallery')">
             <Images :size="15" :stroke-width="1.9" aria-hidden="true" />
-            <span>回到画廊</span>
+            <span>返回主页</span>
           </button>
         </div>
 

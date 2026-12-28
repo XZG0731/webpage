@@ -186,6 +186,10 @@ async function openDestination(panelIndex: number, targetView: AppView, targetHa
   portal.style.clipPath = startClip
   portal.style.opacity = '0'
 
+  const isWarpTransition = targetView === 'history' || targetView === 'guide'
+  const expandDuration = targetView === 'history' ? 720 : targetView === 'guide' ? 680 : 520
+  const endScale = targetView === 'guide' ? 'scale(1.16)' : targetView === 'history' ? 'scale(1.14)' : 'scale(1.01)'
+
   const expansion = portal.animate(
     [
       { clipPath: startClip, opacity: 0 },
@@ -193,7 +197,7 @@ async function openDestination(panelIndex: number, targetView: AppView, targetHa
       { clipPath: endClip, opacity: 1 },
     ],
     {
-      duration: 520,
+      duration: expandDuration,
       easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
       fill: 'both',
     },
@@ -201,10 +205,12 @@ async function openDestination(panelIndex: number, targetView: AppView, targetHa
   guideAnimations.push(expansion)
 
   const imageZoom = portalImage.animate(
-    [{ transform: 'scale(1.06)' }, { transform: 'scale(1.01)' }],
+    isWarpTransition
+      ? [{ transform: 'scale(1.04)' }, { transform: endScale }]
+      : [{ transform: 'scale(1.06)' }, { transform: 'scale(1.01)' }],
     {
-      duration: 520,
-      easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+      duration: expandDuration,
+      easing: isWarpTransition ? 'cubic-bezier(0.32, 0, 0.2, 1)' : 'cubic-bezier(0.2, 0.8, 0.2, 1)',
       fill: 'both',
     },
   )
@@ -220,7 +226,7 @@ async function openDestination(panelIndex: number, targetView: AppView, targetHa
 
   portal.style.clipPath = endClip
   portal.style.opacity = '1'
-  portalImage.style.transform = 'scale(1.01)'
+  portalImage.style.transform = endScale
   expansion.cancel()
   imageZoom.cancel()
   guideAnimations = guideAnimations.filter(
@@ -375,7 +381,12 @@ onBeforeUnmount(() => {
     class="guide-portal"
     aria-hidden="true"
   >
-    <ThemeEffectCanvas class="guide-portal__image" :theme="portalItem.effectTheme" :active="true" />
+    <ThemeEffectCanvas
+      class="guide-portal__image"
+      :theme="portalItem.effectTheme"
+      :active="true"
+      :warp="portalItem.effectTheme === 'history' || portalItem.effectTheme === 'journey'"
+    />
     <span class="guide-portal__overlay" />
     <span class="guide-portal__veil" />
   </div>

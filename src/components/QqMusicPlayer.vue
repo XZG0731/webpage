@@ -26,6 +26,7 @@ import {
   SkipForward,
   Sparkles,
   Trash2,
+  UserRound,
   Volume2,
   VolumeX,
   X,
@@ -42,6 +43,11 @@ type DrawerTab = 'playlist' | 'favorites' | 'search' | 'account'
 const {
   savedCookie,
   hasLocalCookie,
+  customUserKey,
+  libraryUserKey,
+  switchingUser,
+  setCustomUserKey,
+  clearCustomUserKey,
   account,
   loadingAccount,
   activePlaylistId,
@@ -96,6 +102,7 @@ const isPinned = ref(false)
 const drawerOpen = ref(false)
 const activeTab = ref<DrawerTab>('playlist')
 const cookieDraft = ref(savedCookie.value)
+const userKeyDraft = ref(customUserKey.value)
 const customPlaylistId = ref('')
 const savingCookie = ref(false)
 const playlistPickerOpen = ref(false)
@@ -111,6 +118,27 @@ const isViewingDailyRecommend = computed(
 watch(savedCookie, (value) => {
   cookieDraft.value = value
 })
+
+watch(customUserKey, (value) => {
+  userKeyDraft.value = value
+})
+
+const activeSpaceLabel = computed(() => {
+  const key = libraryUserKey.value
+  if (key.startsWith('user:')) return `自定义口令：${key.slice(5)}`
+  if (key.startsWith('qq:')) return `QQ 账号空间 (${key.slice(3)})`
+  if (key.startsWith('guest:')) return `独立访客 (${key.slice(6)})`
+  return '正在连接数据库空间…'
+})
+
+async function handleSwitchUserKey() {
+  await setCustomUserKey(userKeyDraft.value)
+}
+
+async function handleClearUserKey() {
+  userKeyDraft.value = ''
+  await clearCustomUserKey()
+}
 
 const isExpanded = computed(() => isHovered.value || isPinned.value || drawerOpen.value)
 const isLoggedIn = computed(() => Boolean(account.value?.loggedIn))
@@ -956,6 +984,46 @@ onBeforeUnmount(() => {
 
           <!-- Account / Cookie Tab -->
           <div v-else class="qq-drawer__body qq-account-panel">
+            <!-- User Library Space Switcher -->
+            <div class="qq-space-card">
+              <div class="qq-account-card__info">
+                <UserRound :size="18" class="qq-ok-icon" aria-hidden="true" />
+                <div>
+                  <p class="qq-account-card__title">收藏空间 · {{ activeSpaceLabel }}</p>
+                  <p class="qq-account-card__desc">
+                    已登 QQ 自动按 QQ 号隔离；也可输入自定义口令切换空间并跨设备同步
+                  </p>
+                </div>
+              </div>
+
+              <form class="qq-space-form" @submit.prevent="handleSwitchUserKey">
+                <input
+                  v-model="userKeyDraft"
+                  type="text"
+                  class="qq-space-input"
+                  maxlength="80"
+                  placeholder="输入昵称或口令（如 xzg）…"
+                  aria-label="自定义用户口令"
+                />
+                <button
+                  type="submit"
+                  class="qq-primary-btn qq-space-btn"
+                  :disabled="switchingUser || !userKeyDraft.trim()"
+                >
+                  {{ switchingUser ? '切换中…' : '切换空间' }}
+                </button>
+                <button
+                  v-if="customUserKey"
+                  type="button"
+                  class="qq-danger-btn qq-space-btn"
+                  :disabled="switchingUser"
+                  @click="handleClearUserKey"
+                >
+                  恢复默认
+                </button>
+              </form>
+            </div>
+
             <div class="qq-account-card" :class="{ 'is-connected': isLoggedIn }">
               <div class="qq-account-card__info">
                 <CheckCircle2 v-if="isLoggedIn" :size="18" class="qq-ok-icon" aria-hidden="true" />
@@ -2250,6 +2318,45 @@ onBeforeUnmount(() => {
 
 .qq-account-panel {
   overflow-y: auto;
+}
+
+.qq-space-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(52, 211, 153, 0.24);
+  background: rgba(52, 211, 153, 0.06);
+}
+
+.qq-space-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.qq-space-input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.28);
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 12px;
+  outline: none;
+  transition: border-color 0.18s ease;
+}
+
+.qq-space-input:focus {
+  border-color: rgba(52, 211, 153, 0.58);
+}
+
+.qq-space-btn {
+  flex-shrink: 0;
+  padding: 7px 10px;
+  font-size: 12px;
 }
 
 .qq-account-card {

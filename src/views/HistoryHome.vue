@@ -354,7 +354,7 @@ onBeforeUnmount(() => {
         <div class="history-topbar__left">
           <button type="button" class="history-back" @click="emit('back')">
             <ArrowLeft :size="16" :stroke-width="1.9" aria-hidden="true" />
-            <span>返回影像相册</span>
+            <span>返回主页</span>
           </button>
 
           <div class="history-mode-switch" role="tablist" aria-label="历史视图切换">
@@ -578,7 +578,7 @@ onBeforeUnmount(() => {
       <footer class="history-footer">
         <button type="button" class="history-back" @click="emit('back')">
           <ArrowLeft :size="16" :stroke-width="1.9" aria-hidden="true" />
-          <span>返回影像相册</span>
+          <span>返回主页</span>
         </button>
         <p class="history-footer__note">Cosmic &amp; Human Timeline · Big Bang to Present</p>
       </footer>

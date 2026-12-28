@@ -46,11 +46,13 @@ const props = withDefaults(
     active?: boolean
     pointerX?: number
     pointerY?: number
+    warp?: boolean
   }>(),
   {
     active: false,
     pointerX: 0,
     pointerY: 0,
+    warp: false,
   },
 )
 
@@ -147,6 +149,10 @@ let lastRenderTime = 0
 let energy = props.active ? 1 : 0.35
 let smoothPx = 0
 let smoothPy = 0
+let gearPhase = 0
+let dialPhase = 0
+let journeyRush = 0
+let warpProgress = 0
 
 let cachedAurora1: CanvasGradient | null = null
 let cachedAurora2: CanvasGradient | null = null
@@ -1428,46 +1434,89 @@ function drawRealisticBalloon(
 function renderJourneyLive(c: CanvasRenderingContext2D, w: number, h: number, t: number, offsetX: number) {
   const horizonY = h * 0.71
   const sunX = sceneW * 0.52 - offsetX
+  const vanishY = horizonY * 0.9
   const minDim = Math.min(sceneW, h)
   const px = smoothPx * 16
   const py = smoothPy * 12
+  const warpCurve = warpProgress * warpProgress
 
   c.save()
   c.globalCompositeOperation = 'lighter'
+
   for (let i = 0; i < Math.min(28, stars.length); i++) {
     const s = stars[i]!
     if (s.y > 0.34) continue
     const tw = 0.3 + 0.7 * Math.sin(t * s.speed + s.phase)
-    c.globalAlpha = s.alpha * tw * 0.65
-    c.fillStyle = '#fff0d4'
-    c.beginPath()
-    c.arc(s.x * sceneW - offsetX, s.y * h, s.size * 0.68, 0, Math.PI * 2)
-    c.fill()
+    const sx = s.x * sceneW - offsetX
+    const sy = s.y * h
+    c.globalAlpha = s.alpha * tw * (0.65 + warpProgress * 0.35)
+    if (warpProgress > 0.04) {
+      // Stretch stars radially outward from vanishing point for forward motion feel
+      const dx = sx - sunX
+      const dy = sy - vanishY
+      const len = Math.hypot(dx, dy) || 1
+      const streak = (14 + s.size * 18) * warpCurve
+      c.strokeStyle = '#fff0d4'
+      c.lineWidth = Math.max(0.8, s.size * 0.75)
+      c.beginPath()
+      c.moveTo(sx, sy)
+      c.lineTo(sx + (dx / len) * streak, sy + (dy / len) * streak)
+      c.stroke()
+    } else {
+      c.fillStyle = '#fff0d4'
+      c.beginPath()
+      c.arc(sx, sy, s.size * 0.68, 0, Math.PI * 2)
+      c.fill()
+    }
   }
 
+  // Ocean sun reflection waves — rush rapidly toward viewer during warp
   const waveRows = 18
   for (let i = 0; i < waveRows; i++) {
-    const frac = i / waveRows
+    const frac = (i / waveRows + journeyRush) % 1
     const y = horizonY + 3 + frac * frac * (h - horizonY - 4)
-    const spread = (0.04 + frac * 0.16) * sceneW
-    const sway = Math.sin(t * 1.45 + i * 1.9) * (6 + frac * 16)
-    const barW = (0.05 + frac * 0.14) * sceneW * (0.7 + 0.3 * Math.sin(t * 2.1 + i))
-    c.globalAlpha = (1 - frac * 0.55) * (0.32 + energy * 0.22)
-    c.fillStyle = i < 6 ? '#fff6d6' : '#ffb969'
-    c.fillRect(sunX - barW * 0.5 + sway, y, barW, 1.3 + frac * 1.6)
-    c.globalAlpha = (1 - frac * 0.65) * 0.16
+    const spread = (0.04 + frac * (0.16 + warpCurve * 0.14)) * sceneW
+    const sway = Math.sin(t * (1.45 + warpCurve * 4) + i * 1.9) * (6 + frac * 16)
+    const barW = (0.05 + frac * (0.14 + warpCurve * 0.08)) * sceneW * (0.7 + 0.3 * Math.sin(t * 2.1 + i))
+    c.globalAlpha = (1 - frac * 0.55) * (0.32 + energy * 0.22 + warpProgress * 0.22)
+    c.fillStyle = frac < 0.32 ? '#fff6d6' : '#ffb969'
+    c.fillRect(sunX - barW * 0.5 + sway, y, barW, 1.3 + frac * (1.6 + warpProgress * 1.2))
+    c.globalAlpha = (1 - frac * 0.65) * (0.16 + warpProgress * 0.14)
     c.fillRect(sunX - spread - barW * 0.4 - sway * 0.6, y + 1, barW * 0.5, 1.1)
     c.fillRect(sunX + spread - barW * 0.1 + sway * 0.5, y + 1, barW * 0.5, 1.1)
+  }
+
+  // Forward-rush aerodynamic speed lines radiating from the sunset horizon
+  if (warpProgress > 0.02) {
+    const streakCount = 22
+    const maxR = Math.hypot(w, h) * 0.78
+    for (let i = 0; i < streakCount; i++) {
+      const a = (i / streakCount) * Math.PI * 2 + 0.17
+      const phase = (journeyRush * 1.7 + i * 0.29) % 1
+      const r0 = minDim * (0.08 + phase * 0.55)
+      const r1 = Math.min(maxR, r0 + minDim * (0.14 + warpCurve * 0.34))
+      c.strokeStyle = i % 3 === 0 ? '#fff3cf' : '#ffbe73'
+      c.lineWidth = 1.1 + (1 - phase) * 1.3 * warpProgress
+      c.globalAlpha = warpProgress * Math.sin(phase * Math.PI) * 0.48
+      c.beginPath()
+      c.moveTo(sunX + Math.cos(a) * r0, vanishY + Math.sin(a) * r0)
+      c.lineTo(sunX + Math.cos(a) * r1, vanishY + Math.sin(a) * r1)
+      c.stroke()
+    }
   }
   c.restore()
 
   for (let i = 0; i < balloons.length; i++) {
     const b = balloons[i]!
-    const bx = (((b.x + t * b.speedX * (0.75 + energy * 0.35)) % 1.24) - 0.12) * sceneW - offsetX + px * b.scale * 0.5
-    if (bx < -80 || bx > w + 80) continue
-    const by = b.y * h + Math.sin(t * 0.65 + b.bobPhase) * 9 * b.scale + py * b.scale * 0.45
-    const r = Math.max(11, minDim * 0.064 * b.scale)
-    const burner = Math.max(0, Math.sin(t * 1.1 + b.bobPhase * 2) - 0.35) / 0.65
+    const baseBx = (((b.x + t * b.speedX * (0.75 + energy * 0.35)) % 1.24) - 0.12) * sceneW - offsetX + px * b.scale * 0.5
+    const baseBy = b.y * h + Math.sin(t * 0.65 + b.bobPhase) * 9 * b.scale + py * b.scale * 0.45
+    // Push balloons radially outward & scale up as the camera rushes forward past them
+    const push = 1 + warpCurve * 0.72 * b.scale
+    const bx = sunX + (baseBx - sunX) * push
+    const by = vanishY + (baseBy - vanishY) * push
+    if (bx < -120 || bx > w + 120) continue
+    const r = Math.max(11, minDim * 0.064 * b.scale * (1 + warpCurve * 0.48 * b.scale))
+    const burner = Math.min(1, Math.max(0, Math.sin(t * 1.1 + b.bobPhase * 2) - 0.35) / 0.65 + warpProgress * 0.55)
     drawRealisticBalloon(c, bx, by, r, b.palette, burner)
   }
 
@@ -1475,10 +1524,10 @@ function renderJourneyLive(c: CanvasRenderingContext2D, w: number, h: number, t:
   c.strokeStyle = 'rgba(42, 20, 36, 0.72)'
   c.lineWidth = 1.4
   for (let i = 0; i < 4; i++) {
-    const u = (t * (0.024 + i * 0.004) + i * 0.24) % 1.2 - 0.1
+    const u = (t * (0.024 + i * 0.004) + journeyRush * 0.35 + i * 0.24) % 1.2 - 0.1
     const bx = u * sceneW - offsetX
     const by = h * (0.36 + i * 0.045) + Math.sin(t * 1.8 + i) * 5
-    const flap = Math.sin(t * 5.2 + i * 1.7) * 3.5
+    const flap = Math.sin(t * (5.2 + warpCurve * 8) + i * 1.7) * 3.5
     c.beginPath()
     c.moveTo(bx - 6, by + flap)
     c.quadraticCurveTo(bx - 3, by - 3, bx, by)
@@ -1488,12 +1537,206 @@ function renderJourneyLive(c: CanvasRenderingContext2D, w: number, h: number, t:
   c.restore()
 }
 
+function drawTimeGear(
+  c: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  teeth: number,
+  angle: number,
+  spokes: number,
+  alpha: number,
+  lineWidth: number,
+) {
+  if (r < 4 || alpha <= 0.01) return
+  const toothH = Math.max(3, r * 0.14)
+  const outerR = r + toothH * 0.55
+  const rootR = r - toothH * 0.45
+  const rimInnerR = rootR * 0.78
+  const hubR = rootR * 0.24
+  const step = (Math.PI * 2) / teeth
+
+  c.save()
+  c.translate(cx, cy)
+  c.rotate(angle)
+  c.globalAlpha = alpha
+  c.strokeStyle = '#ffd98a'
+  c.fillStyle = 'rgba(255, 208, 118, 0.14)'
+  c.lineWidth = lineWidth
+  c.lineJoin = 'round'
+
+  // Gear toothed outer contour
+  c.beginPath()
+  for (let i = 0; i < teeth; i++) {
+    const a0 = i * step
+    const a1 = a0 + step * 0.18
+    const a2 = a0 + step * 0.44
+    const a3 = a0 + step * 0.62
+    const x0 = Math.cos(a0) * rootR
+    const y0 = Math.sin(a0) * rootR
+    if (i === 0) c.moveTo(x0, y0)
+    else c.lineTo(x0, y0)
+    c.lineTo(Math.cos(a1) * outerR, Math.sin(a1) * outerR)
+    c.lineTo(Math.cos(a2) * outerR, Math.sin(a2) * outerR)
+    c.lineTo(Math.cos(a3) * rootR, Math.sin(a3) * rootR)
+  }
+  c.closePath()
+  c.fill()
+  c.stroke()
+
+  // Inner cutout ring & hub
+  c.beginPath()
+  c.arc(0, 0, rimInnerR, 0, Math.PI * 2)
+  c.stroke()
+
+  c.beginPath()
+  c.arc(0, 0, hubR, 0, Math.PI * 2)
+  c.fillStyle = 'rgba(255, 224, 152, 0.24)'
+  c.fill()
+  c.stroke()
+
+  // Center axle pin
+  c.beginPath()
+  c.arc(0, 0, Math.max(1.5, hubR * 0.38), 0, Math.PI * 2)
+  c.fillStyle = '#fff0c4'
+  c.fill()
+
+  // Spokes connecting hub to inner rim
+  c.beginPath()
+  for (let s = 0; s < spokes; s++) {
+    const sa = (s / spokes) * Math.PI * 2
+    const cosA = Math.cos(sa)
+    const sinA = Math.sin(sa)
+    c.moveTo(cosA * hubR, sinA * hubR)
+    c.lineTo(cosA * rimInnerR, sinA * rimInnerR)
+  }
+  c.stroke()
+
+  c.restore()
+}
+
 function renderHistoryLive(c: CanvasRenderingContext2D, w: number, h: number, t: number, offsetX: number) {
   const px = smoothPx * 12
   const py = smoothPy * 8
 
   c.save()
   c.globalCompositeOperation = 'lighter'
+
+  // Celestial interlocking time gears above the Acropolis temple
+  const gearCenterX = sceneW * 0.5 - offsetX + px * 0.32
+  const gearCenterY = h * 0.32 + py * 0.22
+  const baseUnit = Math.min(sceneW, h)
+  const mainR = baseUnit * 0.145 * (1 + warpProgress * 0.12)
+  const gearAlpha = Math.min(0.95, 0.24 + energy * 0.24 + warpProgress * 0.44)
+  const mainAngle = gearPhase
+
+  if (gearCenterX > -baseUnit * 0.45 && gearCenterX < w + baseUnit * 0.45) {
+    // Soft golden core halo behind the clockwork (intensifies during click warp)
+    stampGlow(
+      c,
+      spGold,
+      gearCenterX,
+      gearCenterY,
+      mainR * (2.1 + warpProgress * 1.6),
+      Math.min(0.95, 0.14 + energy * 0.14 + warpProgress * 0.42),
+    )
+
+    // Expanding golden time-vortex ripples & radial speed streaks during warp transition
+    if (warpProgress > 0.02) {
+      c.save()
+      c.translate(gearCenterX, gearCenterY)
+      for (let rIdx = 0; rIdx < 3; rIdx++) {
+        const wave = (warpProgress * 1.4 + rIdx * 0.33) % 1
+        const ringR = mainR * (0.9 + wave * 3.2)
+        c.strokeStyle = '#ffe59e'
+        c.globalAlpha = (1 - wave) * warpProgress * 0.52
+        c.lineWidth = 1.6 + (1 - wave) * 1.4
+        c.beginPath()
+        c.arc(0, 0, ringR, 0, Math.PI * 2)
+        c.stroke()
+      }
+      c.strokeStyle = '#ffd98a'
+      c.lineWidth = 1.2
+      for (let sIdx = 0; sIdx < 16; sIdx++) {
+        const sa = (sIdx / 16) * Math.PI * 2 + dialPhase * 0.6
+        const rStart = mainR * (1.5 + (sIdx % 3) * 0.25)
+        const rEnd = rStart + baseUnit * (0.12 + warpProgress * 0.26)
+        c.globalAlpha = warpProgress * (0.18 + (sIdx % 2) * 0.14)
+        c.beginPath()
+        c.moveTo(Math.cos(sa) * rStart, Math.sin(sa) * rStart)
+        c.lineTo(Math.cos(sa) * rEnd, Math.sin(sa) * rEnd)
+        c.stroke()
+      }
+      c.restore()
+    }
+
+    // Outer slow-rotating celestial dial ring with ticks
+    const dialR = baseUnit * 0.25 * (1 + warpProgress * 0.08)
+    c.save()
+    c.translate(gearCenterX, gearCenterY)
+    c.rotate(-dialPhase)
+    c.strokeStyle = '#ffdf9a'
+    c.globalAlpha = gearAlpha * 0.72
+    c.lineWidth = 1.1 + warpProgress * 0.5
+    c.beginPath()
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2
+      const major = i % 6 === 0
+      const rIn = dialR * (major ? 0.89 : 0.94)
+      c.moveTo(Math.cos(a) * rIn, Math.sin(a) * rIn)
+      c.lineTo(Math.cos(a) * dialR, Math.sin(a) * dialR)
+    }
+    c.stroke()
+    c.restore()
+
+    // 1. Main central chronometer gear (18 teeth, clockwise)
+    drawTimeGear(c, gearCenterX, gearCenterY, mainR, 18, mainAngle, 6, gearAlpha, 1.35 + warpProgress * 0.4)
+
+    // Clock hands inside main gear
+    c.save()
+    c.translate(gearCenterX, gearCenterY)
+    c.strokeStyle = '#ffefc2'
+    c.lineCap = 'round'
+    c.globalAlpha = Math.min(1, gearAlpha * 1.15)
+    // Hour hand
+    c.lineWidth = 1.8
+    c.beginPath()
+    c.moveTo(0, 0)
+    c.lineTo(Math.cos(mainAngle * 0.5 - Math.PI / 2) * mainR * 0.42, Math.sin(mainAngle * 0.5 - Math.PI / 2) * mainR * 0.42)
+    c.stroke()
+    // Minute hand
+    c.lineWidth = 1.2
+    c.beginPath()
+    c.moveTo(0, 0)
+    c.lineTo(Math.cos(mainAngle * 2.4 - Math.PI / 2) * mainR * 0.66, Math.sin(mainAngle * 2.4 - Math.PI / 2) * mainR * 0.66)
+    c.stroke()
+    c.restore()
+
+    // 2. Upper-right meshing gear (10 teeth, counter-clockwise)
+    const subR1 = mainR * 0.55
+    const dist1 = mainR + subR1
+    const ang1 = -0.62
+    const gx1 = gearCenterX + Math.cos(ang1) * dist1
+    const gy1 = gearCenterY + Math.sin(ang1) * dist1
+    drawTimeGear(c, gx1, gy1, subR1, 10, -mainAngle * (18 / 10) + 0.31, 4, gearAlpha * 0.9, 1.2)
+    stampGlow(c, spAmber, gx1, gy1, subR1 * 1.4, 0.1 + energy * 0.1 + warpProgress * 0.25)
+
+    // 3. Lower-left meshing gear (12 teeth, counter-clockwise)
+    const subR2 = mainR * 0.64
+    const dist2 = mainR + subR2
+    const ang2 = 2.48
+    const gx2 = gearCenterX + Math.cos(ang2) * dist2
+    const gy2 = gearCenterY + Math.sin(ang2) * dist2
+    drawTimeGear(c, gx2, gy2, subR2, 12, -mainAngle * (18 / 12) + 0.15, 5, gearAlpha * 0.88, 1.2)
+
+    // 4. Escapement mini-gear meshing with lower-left gear (8 teeth, clockwise)
+    const subR3 = mainR * 0.34
+    const dist3 = subR2 + subR3
+    const ang3 = 3.55
+    const gx3 = gx2 + Math.cos(ang3) * dist3
+    const gy3 = gy2 + Math.sin(ang3) * dist3
+    drawTimeGear(c, gx3, gy3, subR3, 8, mainAngle * (18 / 8), 4, gearAlpha * 0.78, 1.05)
+  }
 
   c.fillStyle = '#ffd584'
   for (let i = -2; i <= 2; i++) {
@@ -1787,6 +2030,16 @@ function drawFrame(now: number) {
   energy += (targetEnergy - energy) * Math.min(1, dt * 5)
   smoothPx += (props.pointerX - smoothPx) * Math.min(1, dt * 6)
   smoothPy += (props.pointerY - smoothPy) * Math.min(1, dt * 6)
+
+  if (props.warp) {
+    warpProgress = Math.min(1, warpProgress + dt * 1.8)
+  } else if (warpProgress > 0) {
+    warpProgress = Math.max(0, warpProgress - dt * 3)
+  }
+  const warpCurve = warpProgress * warpProgress
+  gearPhase += dt * (0.16 + warpCurve * 4.2)
+  dialPhase += dt * (0.045 + warpCurve * 1.45)
+  journeyRush = (journeyRush + dt * (0.04 + warpCurve * 1.85)) % 1
 
   const t = (now - startTime) / 1000
 

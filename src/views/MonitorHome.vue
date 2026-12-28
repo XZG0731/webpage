@@ -723,7 +723,7 @@ onBeforeUnmount(() => {
             返回个人导航
           </button>
           <button type="button" class="monitor-footer__button" @click="emit('gallery')">
-            返回影像相册
+            返回主页
             <ArrowRight :size="15" :stroke-width="1.8" aria-hidden="true" />
           </button>
         </div>

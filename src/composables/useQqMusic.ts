@@ -15,7 +15,20 @@ const STORAGE_MODE_KEY = 'guide_qqmusic_mode'
 const STORAGE_PLAYLIST_KEY = 'guide_qqmusic_playlist'
 const STORAGE_FAVORITES_KEY = 'guide_qqmusic_favorites'
 const STORAGE_CUSTOM_PLAYLISTS_KEY = 'guide_qqmusic_custom_playlists'
+const STORAGE_GUEST_ID_KEY = 'guide_qqmusic_guest_id'
+const STORAGE_USER_KEY = 'guide_qqmusic_user_key'
 export const DAILY_RECOMMEND_PLAYLIST_ID = 'qq:daily-recommend'
+
+function getOrCreateGuestId(): string {
+  const existing = readStorage(STORAGE_GUEST_ID_KEY).trim()
+  if (existing) return existing
+  const generated =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+  writeStorage(STORAGE_GUEST_ID_KEY, generated)
+  return generated
+}
 
 function readCustomPlaylists(): QqCustomPlaylist[] {
   try {
@@ -115,6 +128,10 @@ export function formatDuration(seconds: number) {
 
 function createQqMusicStore() {
   const savedCookie = ref(readStorage(STORAGE_COOKIE_KEY))
+  const guestId = getOrCreateGuestId()
+  const customUserKey = ref(readStorage(STORAGE_USER_KEY).trim())
+  const libraryUserKey = ref('')
+  const switchingUser = ref(false)
   const account = ref<QqAccountStatus | null>(null)
   const loadingAccount = ref(false)
 
@@ -237,6 +254,115 @@ function createQqMusicStore() {
     }
   }
 
+  function persistPlaylistMutation(payload: Record<string, unknown>) {
+    void fetch('./api/qqmusic/library/playlists', {
+      method: 'POST',
+      headers: {
+        ...buildHeaders(),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    }).catch(() => {
+      // LocalStorage already mirrors the playlist state.
+    })
+  }
+
+  async function hydrateLibraryFromDatabase(allowLocalMigration = true) {
+    try {
+      const response = await fetch('./api/qqmusic/library', {
+        headers: buildHeaders(),
+        cache: 'no-store',
+      })
+      if (!response.ok) return
+      const remote = (await response.json()) as {
+        persisted?: boolean
+        userKey?: string
+        favorites?: QqTrack[]
+        customPlaylists?: QqCustomPlaylist[]
+      }
+      if (!remote.persisted) return
+      if (remote.userKey) libraryUserKey.value = remote.userKey
+
+      const dbFavs = Array.isArray(remote.favorites) ? remote.favorites : []
+      const dbPlaylists = Array.isArray(remote.customPlaylists) ? remote.customPlaylists : []
+
+      const dbFavMids = new Set(dbFavs.map((item) => item.mid))
+      const dbPlIds = new Set(dbPlaylists.map((item) => item.id))
+      const hasLocalOnlyFavs =
+        allowLocalMigration && favorites.value.some((item) => !dbFavMids.has(item.mid))
+      const hasLocalOnlyPlaylists =
+        allowLocalMigration && customPlaylists.value.some((item) => !dbPlIds.has(item.id))
+
+      if (hasLocalOnlyFavs || hasLocalOnlyPlaylists) {
+        const syncRes = await fetch('./api/qqmusic/library/sync', {
+          method: 'POST',
+          headers: {
+            ...buildHeaders(),
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            favorites: favorites.value,
+            customPlaylists: customPlaylists.value,
+          }),
+        })
+        if (syncRes.ok) {
+          const merged = (await syncRes.json()) as {
+            userKey?: string
+            favorites?: QqTrack[]
+            customPlaylists?: QqCustomPlaylist[]
+          }
+          if (merged.userKey) libraryUserKey.value = merged.userKey
+          if (Array.isArray(merged.favorites)) {
+            favorites.value = merged.favorites
+            writeFavorites(favorites.value)
+          }
+          if (Array.isArray(merged.customPlaylists)) {
+            customPlaylists.value = merged.customPlaylists
+            writeCustomPlaylists(customPlaylists.value)
+          }
+        }
+      } else {
+        favorites.value = dbFavs
+        writeFavorites(favorites.value)
+        customPlaylists.value = dbPlaylists
+        writeCustomPlaylists(customPlaylists.value)
+      }
+
+      const activeCustom = customPlaylists.value.find((item) => item.id === activePlaylistId.value)
+      if (activeCustom) {
+        syncActiveCustomPlaylist(activeCustom)
+      } else if (isCustomPlaylistId(activePlaylistId.value)) {
+        const fallback = allPlaylistSummaries.value[0]
+        if (fallback) {
+          void selectPlaylist(fallback.id)
+        } else {
+          activePlaylistId.value = ''
+          activePlaylist.value = null
+          writeStorage(STORAGE_PLAYLIST_KEY, '')
+        }
+      }
+    } catch {
+      // Keep localStorage fallback when database API is unreachable.
+    }
+  }
+
+  async function setCustomUserKey(rawKey: string) {
+    const cleaned = rawKey.trim().replace(/\s+/g, ' ').slice(0, 80)
+    customUserKey.value = cleaned
+    writeStorage(STORAGE_USER_KEY, cleaned)
+    switchingUser.value = true
+    try {
+      await hydrateLibraryFromDatabase(false)
+      showFavoriteNotice(cleaned ? `已切换收藏空间：${cleaned}` : '已恢复默认收藏空间')
+    } finally {
+      switchingUser.value = false
+    }
+  }
+
+  async function clearCustomUserKey() {
+    await setCustomUserKey('')
+  }
+
   function createCustomPlaylist(rawName: string, initialTrack?: QqTrack): QqCustomPlaylist | null {
     const name = rawName.trim()
     if (!name) return null
@@ -261,6 +387,13 @@ function createQqMusicStore() {
     }
     customPlaylists.value = [created, ...customPlaylists.value]
     writeCustomPlaylists(customPlaylists.value)
+    persistPlaylistMutation({
+      action: 'create',
+      id: created.id,
+      name: created.name,
+      createdAt: created.createdAt,
+      initialTrack,
+    })
 
     if (initialTrack) {
       showFavoriteNotice(`已新建「${created.name}」并添加「${initialTrack.name}」`)
@@ -290,6 +423,7 @@ function createQqMusicStore() {
     nextList[idx] = updated
     customPlaylists.value = nextList
     writeCustomPlaylists(customPlaylists.value)
+    persistPlaylistMutation({ action: 'add-track', playlistId, track })
     syncActiveCustomPlaylist(updated)
     showFavoriteNotice(`已将「${track.name}」添加到「${updated.name}」`)
     return true
@@ -309,6 +443,7 @@ function createQqMusicStore() {
     nextList[idx] = updated
     customPlaylists.value = nextList
     writeCustomPlaylists(customPlaylists.value)
+    persistPlaylistMutation({ action: 'remove-track', playlistId, mid: trackMid })
     syncActiveCustomPlaylist(updated)
     if (removed) {
       showFavoriteNotice(`已从「${updated.name}」移除「${removed.name}」`)
@@ -321,6 +456,7 @@ function createQqMusicStore() {
 
     customPlaylists.value = customPlaylists.value.filter((item) => item.id !== playlistId)
     writeCustomPlaylists(customPlaylists.value)
+    persistPlaylistMutation({ action: 'delete', playlistId })
     showFavoriteNotice(`已删除歌单「${target.name}」`)
 
     if (activePlaylistId.value === playlistId) {
@@ -372,11 +508,16 @@ function createQqMusicStore() {
           action,
           mid: track.mid,
           id: track.id,
+          track,
         }),
       })
       if (response.ok) {
-        const res = (await response.json()) as { syncedToQq?: boolean; message?: string }
-        if (res.syncedToQq && res.message) {
+        const res = (await response.json()) as {
+          syncedToQq?: boolean
+          persistedToDb?: boolean
+          message?: string
+        }
+        if ((res.syncedToQq || res.persistedToDb) && res.message) {
           showFavoriteNotice(res.message)
         }
       }
@@ -389,6 +530,8 @@ function createQqMusicStore() {
     const headers: Record<string, string> = {}
     const cookie = savedCookie.value.trim()
     if (cookie) headers['X-QQ-Music-Cookie'] = cookie
+    const custom = customUserKey.value.trim()
+    headers['X-Music-User'] = custom ? `user:${encodeURIComponent(custom)}` : `guest:${guestId}`
     return headers
   }
 
@@ -490,6 +633,7 @@ function createQqMusicStore() {
     writeStorage(STORAGE_COOKIE_KEY, cleaned)
     playbackError.value = null
     await refreshAccount()
+    await hydrateLibraryFromDatabase(false)
   }
 
   async function clearCookie() {
@@ -499,6 +643,7 @@ function createQqMusicStore() {
     activePlaylistId.value = ''
     writeStorage(STORAGE_PLAYLIST_KEY, '')
     await refreshAccount()
+    await hydrateLibraryFromDatabase(false)
   }
 
   async function selectPlaylist(playlistId: string) {
@@ -728,12 +873,18 @@ function createQqMusicStore() {
   function ensureInitialized() {
     if (initialized) return
     initialized = true
+    void hydrateLibraryFromDatabase()
     void refreshAccount()
   }
 
   return {
     savedCookie,
     hasLocalCookie,
+    customUserKey,
+    libraryUserKey,
+    switchingUser,
+    setCustomUserKey,
+    clearCustomUserKey,
     account,
     loadingAccount,
     activePlaylistId,

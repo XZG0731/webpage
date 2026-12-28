@@ -9,6 +9,13 @@ import type {
   QqPlaylistSummary,
   QqTrack,
 } from '../src/types/qqMusic.ts'
+import {
+  getMusicLibrary,
+  mutatePlaylistInDb,
+  resolveMusicUserKey,
+  saveFavoriteToDb,
+  syncLocalLibraryToDb,
+} from './musicLibrary.ts'
 
 const envFilename = path.resolve(process.cwd(), '.env.local')
 if (existsSync(envFilename)) process.loadEnvFile(envFilename)
@@ -807,11 +814,47 @@ export async function serveQqMusic(req: IncomingMessage, res: ServerResponse) {
   // Works both when mounted at /api/qqmusic (Vite middleware strips prefix) and full path (monitor-server)
   const subPath = requestUrl.pathname.replace(/^\/api\/qqmusic/, '') || '/'
   const ctx = resolveCookieContext(req)
+  const userKey = resolveMusicUserKey(req.headers['x-music-user'], ctx.uin)
 
   try {
     if (subPath === '/audio') {
       const target = requestUrl.searchParams.get('target') ?? ''
       await proxyAudioStream(req, res, target)
+      return
+    }
+
+    if (subPath === '/library') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.setHeader('Allow', 'GET, HEAD')
+        sendJson(res, 405, { error: 'Method not allowed' }, req.method)
+        return
+      }
+      const snapshot = await getMusicLibrary(userKey)
+      sendJson(res, 200, snapshot, req.method)
+      return
+    }
+
+    if (subPath === '/library/sync') {
+      if (req.method !== 'POST') {
+        res.setHeader('Allow', 'POST')
+        sendJson(res, 405, { error: 'Method not allowed' }, req.method)
+        return
+      }
+      const body = await readJsonBody(req)
+      const snapshot = await syncLocalLibraryToDb(userKey, body)
+      sendJson(res, 200, snapshot, req.method)
+      return
+    }
+
+    if (subPath === '/library/playlists') {
+      if (req.method !== 'POST') {
+        res.setHeader('Allow', 'POST')
+        sendJson(res, 405, { error: 'Method not allowed' }, req.method)
+        return
+      }
+      const body = await readJsonBody(req)
+      const ok = await mutatePlaylistInDb(userKey, body)
+      sendJson(res, ok ? 200 : 400, { ok, userKey }, req.method)
       return
     }
 
@@ -829,8 +872,30 @@ export async function serveQqMusic(req: IncomingMessage, res: ServerResponse) {
         sendJson(res, 400, { error: '缺少歌曲 mid' }, req.method)
         return
       }
+      let persistedToDb = false
+      try {
+        persistedToDb = await saveFavoriteToDb(userKey, action, mid, body.track)
+      } catch (dbErr) {
+        console.error('[qqmusic] failed to persist favorite to MySQL:', dbErr)
+      }
       const result = await syncFavoriteToQq(ctx, action, mid, id)
-      sendJson(res, 200, result, req.method)
+      sendJson(
+        res,
+        200,
+        {
+          ...result,
+          persistedToDb,
+          message:
+            result.syncedToQq
+              ? result.message
+              : persistedToDb
+                ? action === 'add'
+                  ? '已收藏到数据库'
+                  : '已从数据库取消收藏'
+                : result.message,
+        },
+        req.method,
+      )
       return
     }
 
