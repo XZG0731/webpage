@@ -23,7 +23,7 @@ const emit = defineEmits<{
   back: []
 }>()
 
-const GALLERY_TITLE = 'Advanced Hover Expand Gallery'
+const GALLERY_TITLE = '光影主题画廊 · 交互视界'
 
 const now = ref(new Date())
 const activeIndex = ref(0)

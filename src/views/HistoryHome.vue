@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   ArrowLeft,
   ArrowRight,
@@ -14,8 +14,9 @@ import {
   X,
 } from 'lucide-vue-next'
 import HistoryResourcesBar from '@/components/HistoryResourcesBar.vue'
-import WorldHistoryGlobe from '@/components/WorldHistoryGlobe.vue'
 import { useEraAudio } from '@/composables/useEraAudio'
+
+const WorldHistoryGlobe = defineAsyncComponent(() => import('@/components/WorldHistoryGlobe.vue'))
 import {
   getEraById,
   getPhaseById,
@@ -39,7 +40,7 @@ const emit = defineEmits<{
   eraChange: [eraId: string | null]
 }>()
 
-const GALLERY_TITLE = 'Advanced Hover Expand Gallery'
+const GALLERY_TITLE = '光影主题画廊 · 交互视界'
 
 const pageScrollRef = ref<HTMLElement | null>(null)
 const detailScrollRef = ref<HTMLElement | null>(null)

@@ -1622,42 +1622,105 @@ function renderNavTheme(c: CanvasRenderingContext2D, w: number, h: number, t: nu
   const minDim = Math.min(w, h)
 
   if (props.theme === 'common') {
-    stampGlow(c, spAmber, w * 0.72, h * 0.26, m * 0.62, 0.36)
-    stampGlow(c, spPink, w * 0.24, h * 0.78, m * 0.52, 0.28)
-    for (let i = 0; i < Math.min(18, particles.length); i++) {
+    // Warm dusk terrace bokeh + soft golden silk horizon
+    stampGlow(c, spAmber, w * 0.72, h * 0.28, m * 0.65, 0.42)
+    stampGlow(c, spPink, w * 0.24, h * 0.76, m * 0.56, 0.32)
+    c.strokeStyle = '#fdba74'
+    c.lineWidth = 1.4
+    for (let i = 0; i < 4; i++) {
+      c.globalAlpha = 0.14 + i * 0.04
+      c.beginPath()
+      for (let s = 0; s <= 24; s++) {
+        const u = s / 24
+        const x = u * w
+        const y = h * (0.34 + i * 0.13) + Math.sin(u * Math.PI * 2.2 + t * 0.55 + i) * h * 0.06
+        if (s === 0) c.moveTo(x, y)
+        else c.lineTo(x, y)
+      }
+      c.stroke()
+    }
+    for (let i = 0; i < Math.min(22, particles.length); i++) {
       const p = particles[i]!
-      const x = p.x * w + Math.sin(t * 0.45 + p.phase) * 20
-      const y = (((p.y - t * p.vy * 0.25) % 1) + 1) % 1 * h
-      stampGlow(c, spGold, x, y, p.size * 7, p.alpha * 0.34)
+      const x = p.x * w + Math.sin(t * 0.4 + p.phase) * 18
+      const y = (((p.y - t * p.vy * 0.22) % 1) + 1) % 1 * h
+      stampGlow(c, i % 3 === 0 ? spPink : spGold, x, y, p.size * 8.5, p.alpha * 0.36)
     }
   } else if (props.theme === 'development') {
-    stampGlow(c, spMint, w * 0.5, h * 0.48, minDim * 0.62, 0.24)
+    // Sleek emerald-cyan glass terminal grid + falling code streams + luminous cursor nodes
+    stampGlow(c, spMint, w * 0.5, h * 0.45, minDim * 0.68, 0.26)
     c.strokeStyle = '#2dd4bf'
+    c.lineWidth = 0.8
+    c.globalAlpha = 0.08
+    const step = Math.max(24, minDim * 0.12)
+    c.beginPath()
+    for (let x = step; x < w; x += step) {
+      c.moveTo(x, 0)
+      c.lineTo(x, h)
+    }
+    for (let y = step; y < h; y += step) {
+      c.moveTo(0, y)
+      c.lineTo(w, y)
+    }
+    c.stroke()
+
     c.lineWidth = 1.8
     for (let i = 0; i < rainCols.length; i++) {
       const r = rainCols[i]!
       const x = r.x * w
-      const y = ((r.y + t * r.speed * (0.7 + energy * 0.55)) % 1.25 - 0.12) * h
+      const y = ((r.y + t * r.speed * (0.65 + energy * 0.45)) % 1.25 - 0.12) * h
       const len = r.len * h
       c.globalAlpha = r.alpha * 0.55
       c.beginPath()
       c.moveTo(x, y - len)
       c.lineTo(x, y)
       c.stroke()
-      stampGlow(c, spMint, x, y, 5.5, 0.72)
+      stampGlow(c, spMint, x, y, 6, 0.78)
     }
   } else if (props.theme === 'design') {
-    stampGlow(c, spPink, (0.28 + Math.sin(t * 0.52) * 0.16) * w, (0.34 + Math.cos(t * 0.42) * 0.14) * h, m * 0.48, 0.42)
-    stampGlow(c, spViolet, (0.72 + Math.cos(t * 0.46) * 0.15) * w, (0.54 + Math.sin(t * 0.56) * 0.16) * h, m * 0.52, 0.44)
-    stampGlow(c, spCyan, (0.48 + Math.sin(t * 0.66) * 0.18) * w, (0.74 + Math.cos(t * 0.36) * 0.12) * h, m * 0.42, 0.36)
+    // Layered iridescent glassmorphic color orbs + flowing Bezier studio ribbons
+    stampGlow(c, spPink, (0.28 + Math.sin(t * 0.48) * 0.16) * w, (0.34 + Math.cos(t * 0.38) * 0.14) * h, m * 0.5, 0.45)
+    stampGlow(c, spViolet, (0.72 + Math.cos(t * 0.42) * 0.15) * w, (0.54 + Math.sin(t * 0.52) * 0.16) * h, m * 0.54, 0.46)
+    stampGlow(c, spCyan, (0.48 + Math.sin(t * 0.62) * 0.18) * w, (0.74 + Math.cos(t * 0.34) * 0.12) * h, m * 0.44, 0.38)
+    c.strokeStyle = '#f8c3ff'
+    c.lineWidth = 1.6
+    for (let i = 0; i < 4; i++) {
+      c.globalAlpha = 0.2 + i * 0.055
+      c.beginPath()
+      c.moveTo(0, h * (0.22 + i * 0.18))
+      c.bezierCurveTo(
+        w * 0.34,
+        h * (0.1 + Math.sin(t * 0.65 + i) * 0.26),
+        w * 0.66,
+        h * (0.85 + Math.cos(t * 0.55 + i) * 0.22),
+        w,
+        h * (0.3 + i * 0.16),
+      )
+      c.stroke()
+    }
   } else if (props.theme === 'entertainment') {
-    stampGlow(c, spPink, w * 0.5, h * 0.42, minDim * 0.58, 0.38)
+    // Retro-futuristic synthwave sunset sun + perspective grid + neon equalizer waves
+    const horizonY = h * 0.68
+    stampGlow(c, spPink, w * 0.5, horizonY - h * 0.14, minDim * 0.6, 0.44)
+    stampGlow(c, spGold, w * 0.5, horizonY - h * 0.12, minDim * 0.28, 0.36)
+    // Perspective synth grid below horizon
+    c.strokeStyle = '#e879f9'
+    c.lineWidth = 0.9
+    const scroll = (t * 0.4) % 1
+    for (let i = 0; i < 7; i++) {
+      const p = (i + scroll) / 7
+      const y = horizonY + p * p * (h - horizonY)
+      c.globalAlpha = p * 0.28
+      c.beginPath()
+      c.moveTo(0, y)
+      c.lineTo(w, y)
+      c.stroke()
+    }
     const waves = [
-      { color: '#e879f9', alpha: 0.65, amp: 0.095, freq: 3.4, speed: 1.6 },
-      { color: '#38bdf8', alpha: 0.58, amp: 0.07, freq: 4.8, speed: -1.3 },
-      { color: '#fb7185', alpha: 0.52, amp: 0.055, freq: 2.6, speed: 1.1 },
+      { color: '#e879f9', alpha: 0.65, amp: 0.085, freq: 3.4, speed: 1.5 },
+      { color: '#38bdf8', alpha: 0.58, amp: 0.065, freq: 4.6, speed: -1.2 },
+      { color: '#fb7185', alpha: 0.52, amp: 0.05, freq: 2.6, speed: 1.0 },
     ]
-    c.lineWidth = 2.2
+    c.lineWidth = 2.1
     for (let wi = 0; wi < waves.length; wi++) {
       const wv = waves[wi]!
       c.globalAlpha = wv.alpha
@@ -1669,27 +1732,46 @@ function renderNavTheme(c: CanvasRenderingContext2D, w: number, h: number, t: nu
         const env = Math.sin(u * Math.PI)
         const y =
           h * 0.54 +
-          Math.sin(u * Math.PI * wv.freq + t * wv.speed + wi) * h * wv.amp * env * (0.75 + energy * 0.6)
+          Math.sin(u * Math.PI * wv.freq + t * wv.speed + wi) * h * wv.amp * env * (0.75 + energy * 0.55)
         if (s === 0) c.moveTo(x, y)
         else c.lineTo(x, y)
       }
       c.stroke()
     }
   } else {
+    // Sleek server telemetry rings + live heartbeat waveform + glowing status LEDs
     const cx = w * 0.5
-    const cy = h * 0.48
-    stampGlow(c, spBlue, cx, cy, minDim * 0.55, 0.32)
+    const cy = h * 0.45
+    stampGlow(c, spBlue, cx, cy, minDim * 0.58, 0.34)
     c.strokeStyle = '#60a5fa'
     c.lineWidth = 1.6
     for (let i = 0; i < 3; i++) {
-      const r = minDim * (0.17 + i * 0.13)
-      const startA = t * (0.45 - i * 0.14)
+      const r = minDim * (0.16 + i * 0.12)
+      const startA = t * (0.42 - i * 0.13)
       c.globalAlpha = 0.34 - i * 0.07
       c.beginPath()
       c.arc(cx, cy, r, startA, startA + Math.PI * 1.45)
       c.stroke()
       stampGlow(c, spBlue, cx + Math.cos(startA) * r, cy + Math.sin(startA) * r, 7, 0.9)
     }
+    c.globalAlpha = 0.68
+    c.strokeStyle = '#34d399'
+    c.lineWidth = 1.9
+    c.beginPath()
+    for (let s = 0; s <= 40; s++) {
+      const u = s / 40
+      const x = u * w
+      const pulsePos = (t * 0.34) % 1
+      const dist = Math.abs(u - pulsePos)
+      const spike =
+        dist < 0.08
+          ? Math.sin(((u - pulsePos) / 0.08) * Math.PI * 2) * h * 0.1 * (1 - dist / 0.08)
+          : 0
+      const y = h * 0.62 + spike
+      if (s === 0) c.moveTo(x, y)
+      else c.lineTo(x, y)
+    }
+    c.stroke()
   }
   c.restore()
 }
