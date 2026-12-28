@@ -46,7 +46,7 @@ const emit = defineEmits<{
   gallery: []
 }>()
 
-const PAGE_TITLE = '服务监控 · Server Pulse'
+const PAGE_TITLE = '状态监控 · Server Pulse'
 const RESTORE_TITLE = 'Advanced Hover Expand Gallery'
 const REFRESH_INTERVAL_MS = 3000
 const REQUEST_TIMEOUT_MS = 6000
@@ -423,7 +423,7 @@ onBeforeUnmount(() => {
           </span>
           <span class="monitor-brand__copy">
             <span>SERVER PULSE</span>
-            <strong>服务监控</strong>
+            <strong>状态监控</strong>
           </span>
         </button>
 

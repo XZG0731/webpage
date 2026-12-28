@@ -151,12 +151,12 @@ export const navCategories: readonly NavCategory[] = [
       'radial-gradient(circle at 50% 50%, rgba(59, 130, 246, 0.26), transparent 55%), linear-gradient(155deg, #05101b 0%, #0b1e33 55%, #061220 100%)',
     links: [
       {
-        name: '网站导航',
+        name: '服务监控',
         url: '#/services',
         lucideIcon: Compass,
-        hint: 'Caddy · 青龙面板 · Redis · MySQL 等服务配置与入口',
+        hint: 'Caddy · 青龙面板 · Redis · MySQL 等服务配置与状态',
       },
-      { name: '服务监控', url: '#/monitor', lucideIcon: Gauge, hint: 'Linux 服务器 · 实时性能指标' },
+      { name: '状态监控', url: '#/monitor', lucideIcon: Gauge, hint: 'Linux 服务器 · 实时性能指标' },
       {
         name: '使用说明',
         url: 'https://github.com/XZG0731/webpage#readme',

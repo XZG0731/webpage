@@ -123,7 +123,7 @@ async function copyCommand(key: string, command: string) {
 }
 
 onMounted(() => {
-  document.title = '网站导航与服务配置 · 本站服务'
+  document.title = '服务监控与配置总览 · 本站服务'
   void fetchStatus()
   pollTimer = window.setInterval(() => {
     if (!document.hidden) void fetchStatus()
@@ -180,7 +180,7 @@ onBeforeUnmount(() => {
             <Server :size="14" :stroke-width="1.9" aria-hidden="true" />
             <span>SERVER SERVICES &amp; CONFIGURATION DIRECTORY</span>
           </p>
-          <h1>网站导航与服务配置</h1>
+          <h1>服务监控与配置总览</h1>
           <p class="services-hero__desc">
             集中展示当前服务器运行中的 Caddy 网关、青龙面板、Redis、MySQL、IT-Tools、Webpage API 与容器环境状态、端口路由、配置文件路径及常用运维命令。
           </p>

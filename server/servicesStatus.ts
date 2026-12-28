@@ -164,7 +164,7 @@ const SERVICE_SPECS: readonly ServiceSpec[] = [
     probeHost: '127.0.0.1',
     probePort: 4173,
     entryUrl: '#/monitor',
-    entryLabel: '打开服务监控',
+    entryLabel: '打开状态监控',
     configs: [
       { label: '静态发布目录', value: '/var/www/webpage', mono: true },
       { label: '项目源码目录', value: '/home/ubuntu/workspace/web/webpage', mono: true },
