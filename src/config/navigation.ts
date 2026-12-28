@@ -156,7 +156,7 @@ export const navCategories: readonly NavCategory[] = [
         lucideIcon: Compass,
         hint: 'Caddy · 青龙面板 · Redis · MySQL 等服务配置与入口',
       },
-      { name: '状态监控', url: '#/monitor', lucideIcon: Gauge, hint: 'Linux 服务器 · 实时性能指标' },
+      { name: '服务监控', url: '#/monitor', lucideIcon: Gauge, hint: 'Linux 服务器 · 实时性能指标' },
       {
         name: '使用说明',
         url: 'https://github.com/XZG0731/webpage#readme',
