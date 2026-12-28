@@ -129,7 +129,7 @@ const SERVICE_SPECS: readonly ServiceSpec[] = [
     englishName: 'MySQL Community Server',
     category: 'database',
     summary: '关系型数据库服务，承载本站应用数据库 app_db，并为监控面板提供实时连接与指标检测。',
-    listenAddress: '0.0.0.0:3306 / 127.0.0.1:33060',
+    listenAddress: '127.0.0.1:3306 / 127.0.0.1:33060',
     port: 3306,
     protocol: 'MySQL / X Protocol',
     runtime: 'systemd · mysql.service',
