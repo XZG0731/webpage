@@ -9,6 +9,7 @@ const QqMusicPlayer = defineAsyncComponent(() => import('@/components/QqMusicPla
 const HistoryHome = defineAsyncComponent(() => import('@/views/HistoryHome.vue'))
 const MonitorHome = defineAsyncComponent(() => import('@/views/MonitorHome.vue'))
 const NavigationHome = defineAsyncComponent(() => import('@/views/NavigationHome.vue'))
+const ServicesHome = defineAsyncComponent(() => import('@/views/ServicesHome.vue'))
 
 const { isMobile } = useDevice()
 
@@ -24,12 +25,13 @@ const displayedIndex = computed(
 
 const displayedItem = computed(() => galleryItems[displayedIndex.value] ?? galleryItems[0]!)
 
-type AppView = 'gallery' | 'guide' | 'monitor' | 'history'
+type AppView = 'gallery' | 'guide' | 'monitor' | 'history' | 'services'
 
 function parseHash(): { view: AppView; historyEraId: string | null } {
   const path = window.location.hash.replace(/^#\/?/, '').replace(/\/$/, '')
   if (path === 'guide') return { view: 'guide', historyEraId: null }
   if (path === 'monitor') return { view: 'monitor', historyEraId: null }
+  if (path === 'services') return { view: 'services', historyEraId: null }
   if (path === 'history') return { view: 'history', historyEraId: null }
   if (path.startsWith('history/')) {
     const eraId = decodeURIComponent(path.slice('history/'.length))
@@ -289,6 +291,11 @@ onBeforeUnmount(() => {
   />
   <MonitorHome
     v-else-if="currentView === 'monitor'"
+    @back="returnToGuide"
+    @gallery="closeGuide"
+  />
+  <ServicesHome
+    v-else-if="currentView === 'services'"
     @back="returnToGuide"
     @gallery="closeGuide"
   />

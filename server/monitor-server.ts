@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { closeDatabase, serveDatabaseStatus } from './database.ts'
 import { serveHotNews } from './hotNews.ts'
 import { serveQqMusic } from './qqMusic.ts'
+import { serveServicesStatus } from './servicesStatus.ts'
 import { serveServerStatus } from './systemMetrics.ts'
 
 const serverDirectory = path.dirname(fileURLToPath(import.meta.url))
@@ -66,6 +67,11 @@ const server = createServer(async (req, res) => {
 
   if (requestUrl.pathname === '/api/hot-news') {
     await serveHotNews(req, res)
+    return
+  }
+
+  if (requestUrl.pathname === '/api/services-status') {
+    await serveServicesStatus(req, res)
     return
   }
 
