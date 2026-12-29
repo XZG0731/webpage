@@ -27,6 +27,11 @@ function getGlowSprite(colorKey: string, inner: string, mid: string): HTMLCanvas
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  createGalleryWebGLRenderer,
+  type GalleryShaderTheme,
+  type GalleryWebGLRenderer,
+} from '@/utils/galleryShaders'
 
 export type EffectTheme =
   | 'nature'
@@ -56,7 +61,10 @@ const props = withDefaults(
   },
 )
 
+const containerRef = ref<HTMLDivElement | null>(null)
+const glCanvasRef = ref<HTMLCanvasElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
+let glRenderer: GalleryWebGLRenderer | null = null
 
 function stampGlow(
   c: CanvasRenderingContext2D,
@@ -153,6 +161,256 @@ let gearPhase = 0
 let dialPhase = 0
 let journeyRush = 0
 let warpProgress = 0
+let lastPointerRippleX = -999
+let lastPointerRippleY = -999
+
+// Real-time 2D Wave-Equation Water Interference Physics (Nature / Technology / Journey)
+const RIPPLE_W = 132
+const RIPPLE_H = 50
+let rippleBuf1: Float32Array | null = null
+let rippleBuf2: Float32Array | null = null
+let rippleCanvas: HTMLCanvasElement | null = null
+let rippleCtx: CanvasRenderingContext2D | null = null
+let rippleImgData: ImageData | null = null
+let lastAutoDropTime = 0
+
+interface FlowFieldNode {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  life: number
+  hueShift: number
+}
+let flowNodes: FlowFieldNode[] = []
+
+function ensureWaterPhysics() {
+  if (rippleBuf1 && rippleBuf2 && rippleCanvas && rippleCtx && rippleImgData) return
+  rippleBuf1 = new Float32Array(RIPPLE_W * RIPPLE_H)
+  rippleBuf2 = new Float32Array(RIPPLE_W * RIPPLE_H)
+  rippleCanvas = document.createElement('canvas')
+  rippleCanvas.width = RIPPLE_W
+  rippleCanvas.height = RIPPLE_H
+  rippleCtx = rippleCanvas.getContext('2d')
+  if (rippleCtx) {
+    rippleImgData = rippleCtx.createImageData(RIPPLE_W, RIPPLE_H)
+  }
+  // Seed initial interference ripples
+  dropWaterRipple(RIPPLE_W * 0.34, RIPPLE_H * 0.45, 360)
+  dropWaterRipple(RIPPLE_W * 0.66, RIPPLE_H * 0.55, 360)
+}
+
+function dropWaterRipple(cx: number, cy: number, strength = 320, radius = 2) {
+  if (!rippleBuf1) return
+  const ix = Math.round(cx)
+  const iy = Math.round(cy)
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      const x = ix + dx
+      const y = iy + dy
+      if (x > 1 && x < RIPPLE_W - 2 && y > 1 && y < RIPPLE_H - 2) {
+        const dist = Math.hypot(dx, dy)
+        if (dist <= radius + 0.25) {
+          rippleBuf1[y * RIPPLE_W + x] = (rippleBuf1[y * RIPPLE_W + x] ?? 0) + strength * (1 - dist / (radius + 0.6))
+        }
+      }
+    }
+  }
+}
+
+function stepAndDrawWaterPhysics(
+  c: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  horizonY: number,
+  t: number,
+  palette: 'nature' | 'technology' | 'journey',
+) {
+  if (isMobileDevice()) return
+  ensureWaterPhysics()
+  if (!rippleBuf1 || !rippleBuf2 || !rippleCanvas || !rippleCtx || !rippleImgData) return
+
+  const waterH = h - horizonY
+  if (waterH < 12) return
+
+  // Ambient raindrop / ripple interference seeds
+  const dropInterval = palette === 'journey' ? 0.85 : 1.05
+  if (t - lastAutoDropTime > dropInterval) {
+    lastAutoDropTime = t
+    const rx = 10 + ((Math.sin(t * 17.3) * 0.5 + 0.5) * (RIPPLE_W - 20))
+    const ry = 6 + ((Math.cos(t * 13.7) * 0.5 + 0.5) * (RIPPLE_H - 12))
+    dropWaterRipple(rx, ry, 280 + energy * 140, 2)
+  }
+
+  // Interactive mouse perturbation directly on the water surface
+  if (props.active && (Math.abs(props.pointerX) > 0.002 || Math.abs(props.pointerY) > 0.002)) {
+    const mx = (props.pointerX * 0.5 + 0.5) * w
+    const my = (props.pointerY * 0.5 + 0.5) * h
+    if (my >= horizonY - 12) {
+      const gx = (mx / w) * RIPPLE_W
+      const gy = Math.max(2, Math.min(RIPPLE_H - 3, ((my - horizonY) / waterH) * RIPPLE_H))
+      const moved = Math.hypot(gx - lastPointerRippleX, gy - lastPointerRippleY)
+      if (moved > 0.45) {
+        dropWaterRipple(gx, gy, 340, 2)
+        lastPointerRippleX = gx
+        lastPointerRippleY = gy
+      }
+    }
+  }
+
+  // 2D Wave Equation iteration + caustic normal specular shading
+  const data = rippleImgData.data
+  const damping = 0.972
+  const b1 = rippleBuf1
+  const b2 = rippleBuf2
+
+  for (let y = 1; y < RIPPLE_H - 1; y++) {
+    const row = y * RIPPLE_W
+    for (let x = 1; x < RIPPLE_W - 1; x++) {
+      const i = row + x
+      const val = (((b1[i - 1]! + b1[i + 1]! + b1[i - RIPPLE_W]! + b1[i + RIPPLE_W]!) * 0.5) - b2[i]!) * damping
+      b2[i] = val
+
+      const dx = b1[i + 1]! - b1[i - 1]!
+      const dy = b1[i + RIPPLE_W]! - b1[i - RIPPLE_W]!
+      const spec = Math.max(0, dx * 0.62 + dy * 0.62)
+      const mag = Math.abs(val)
+      const energyPix = spec * 1.45 + mag * 0.52
+      const pIdx = i * 4
+
+      if (energyPix < 2.2) {
+        data[pIdx + 3] = 0
+        continue
+      }
+
+      const alpha = Math.min(225, Math.round(energyPix * (1.25 + energy * 0.55)))
+      if (palette === 'nature') {
+        data[pIdx] = Math.min(255, Math.round(48 + spec * 1.1))
+        data[pIdx + 1] = Math.min(255, Math.round(215 + spec * 0.9))
+        data[pIdx + 2] = Math.min(255, Math.round(190 + spec * 1.1))
+      } else if (palette === 'technology') {
+        const pinkShift = val < -4 ? Math.min(180, -val * 3.2) : 0
+        data[pIdx] = Math.min(255, Math.round(65 + pinkShift + spec * 0.95))
+        data[pIdx + 1] = Math.min(255, Math.round(195 + spec * 0.9))
+        data[pIdx + 2] = 255
+      } else {
+        data[pIdx] = 255
+        data[pIdx + 1] = Math.min(255, Math.round(172 + spec * 1.15))
+        data[pIdx + 2] = Math.min(255, Math.round(82 + spec * 1.35))
+      }
+      data[pIdx + 3] = alpha
+    }
+  }
+
+  rippleBuf1 = b2
+  rippleBuf2 = b1
+
+  rippleCtx.putImageData(rippleImgData, 0, 0)
+  c.save()
+  c.globalCompositeOperation = 'lighter'
+  c.globalAlpha = 0.72 + energy * 0.24
+  c.imageSmoothingEnabled = true
+  c.drawImage(rippleCanvas, 0, horizonY, w, waterH)
+  c.restore()
+}
+
+function initFlowFieldNodes() {
+  flowNodes = []
+  const count = isMobileDevice() ? 55 : 150
+  const rng = createRng(seedFromTheme(props.theme) ^ 0x517cc1b7)
+  for (let i = 0; i < count; i++) {
+    flowNodes.push({
+      x: rng(),
+      y: rng(),
+      vx: 0,
+      vy: 0,
+      life: 40 + rng() * 140,
+      hueShift: rng(),
+    })
+  }
+}
+
+function stepAndDrawFlowField(
+  c: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  t: number,
+  palette: 'history' | 'courage',
+) {
+  if (flowNodes.length === 0) initFlowFieldNodes()
+  const pointerActive = props.active && (Math.abs(props.pointerX) > 0.002 || Math.abs(props.pointerY) > 0.002)
+  const mx = (props.pointerX * 0.5 + 0.5) * w
+  const my = (props.pointerY * 0.5 + 0.5) * h
+
+  c.save()
+  c.globalCompositeOperation = 'lighter'
+  c.lineCap = 'round'
+
+  for (let i = 0; i < flowNodes.length; i++) {
+    const n = flowNodes[i]!
+    const px0 = n.x * w
+    const py0 = n.y * h
+
+    // Dynamic Curl-like vector field
+    const ang =
+      Math.sin(n.x * 5.2 + t * (palette === 'courage' ? 0.85 : 0.45)) * Math.PI +
+      Math.cos(n.y * 5.8 - t * 0.4) * Math.PI
+    let ax = Math.cos(ang) * (palette === 'courage' ? 0.00055 : 0.00032) + (palette === 'courage' ? 0.00038 : 0)
+    let ay = Math.sin(ang) * (palette === 'courage' ? 0.00038 : 0.00032) - 0.00008
+
+    // Interactive mouse vortex swirl
+    if (pointerActive) {
+      const dx = mx - px0
+      const dy = my - py0
+      const d2 = dx * dx + dy * dy
+      if (d2 < 24000 && d2 > 20) {
+        const d = Math.sqrt(d2)
+        const pull = (1 - d / 155) * 0.0022
+        ax += ((dx / d) * 0.55 - (dy / d) * 0.95) * pull
+        ay += ((dy / d) * 0.55 + (dx / d) * 0.95) * pull
+      }
+    }
+
+    n.vx = (n.vx + ax) * 0.91
+    n.vy = (n.vy + ay) * 0.91
+    n.x += n.vx
+    n.y += n.vy
+    n.life -= 1
+
+    if (n.x < -0.02 || n.x > 1.02 || n.y < -0.02 || n.y > 1.02 || n.life <= 0) {
+      n.x = ((i * 0.6180339 + t * 0.13) % 1 + 1) % 1
+      n.y = ((i * 0.381966 + t * 0.07) % 1 + 1) % 1
+      n.vx = 0
+      n.vy = 0
+      n.life = 70 + (i % 90)
+      continue
+    }
+
+    const px1 = n.x * w
+    const py1 = n.y * h
+    const speed = Math.hypot(px1 - px0, py1 - py0)
+    const trailScale = Math.min(4.2, 1.8 + speed * 0.65)
+    const tx = px1 - (px1 - px0) * trailScale
+    const ty = py1 - (py1 - py0) * trailScale
+
+    const alpha = Math.min(0.75, (0.16 + speed * 0.12) * (0.65 + energy * 0.45))
+    c.strokeStyle =
+      palette === 'history'
+        ? n.hueShift > 0.45
+          ? '#ffd98a'
+          : '#ffaa4c'
+        : n.hueShift > 0.5
+          ? '#fff2d6'
+          : '#ff9b5e'
+    c.lineWidth = Math.max(0.85, 0.9 + n.hueShift * 1.1)
+    c.globalAlpha = alpha
+    c.beginPath()
+    c.moveTo(tx, ty)
+    c.lineTo(px1, py1)
+    c.stroke()
+  }
+  c.restore()
+}
 
 let cachedAurora1: CanvasGradient | null = null
 let cachedAurora2: CanvasGradient | null = null
@@ -1191,73 +1449,239 @@ function renderNatureLive(c: CanvasRenderingContext2D, w: number, h: number, t: 
   c.save()
   c.globalCompositeOperation = 'lighter'
 
+  // 1. Twinkling starfield + occasional luminous shooting stars
   for (let i = 0; i < stars.length; i++) {
     const s = stars[i]!
     if (s.y > 0.56) continue
     const tw = 0.35 + 0.65 * Math.sin(t * s.speed + s.phase)
-    c.globalAlpha = s.alpha * tw * 0.8
+    c.globalAlpha = s.alpha * tw * 0.85
     c.fillStyle = s.warm ? '#beffeb' : '#e1f5ff'
     c.beginPath()
-    c.arc(s.x * sceneW - offsetX + px * 0.2, s.y * h + py * 0.15, s.size * 0.75, 0, Math.PI * 2)
+    c.arc(s.x * sceneW - offsetX + px * 0.2, s.y * h + py * 0.15, s.size * 0.78, 0, Math.PI * 2)
     c.fill()
   }
 
-  const cols = isMobileDevice() ? 18 : 28
+  // Periodic shooting stars streaking across the upper arctic sky
+  c.lineCap = 'round'
+  for (let m = 0; m < 2; m++) {
+    const cycle = (t * 0.22 + m * 0.53) % 1
+    if (cycle < 0.16) {
+      const p = cycle / 0.16
+      const fade = Math.sin(p * Math.PI)
+      const startX = sceneW * (m === 0 ? 0.24 : 0.76) - offsetX
+      const startY = h * (m === 0 ? 0.11 : 0.17)
+      const dir = m === 0 ? 1 : -1
+      const mx = startX + dir * p * sceneW * 0.24
+      const my = startY + p * h * 0.14
+      const tailX = mx - dir * 56 * fade
+      const tailY = my - 26 * fade
+      c.strokeStyle = '#d8fff4'
+      c.lineWidth = 1.6
+      c.globalAlpha = fade * 0.82
+      c.beginPath()
+      c.moveTo(mx, my)
+      c.lineTo(tailX, tailY)
+      c.stroke()
+      stampGlow(c, spWhite, mx, my, 7.5 * fade, fade * 0.95)
+    }
+  }
+
+  // 2. Three-layer silky aurora curtains (emerald, teal, high violet shimmer)
+  const cols = isMobileDevice() ? 20 : 32
   const colW = w / cols + 1.5
-  for (let ci = 0; ci < 2; ci++) {
-    const y0 = ci === 0 ? 0.3 : 0.38
-    const amp = ci === 0 ? 0.065 : 0.05
-    const freq = ci === 0 ? 2.2 : 2.9
-    const speed = ci === 0 ? 0.38 : -0.3
-    const hScale = ci === 0 ? 0.26 : 0.22
-    c.fillStyle = (ci === 0 ? cachedAurora1 : cachedAurora2) ?? '#2dd4bf'
+  for (let ci = 0; ci < 3; ci++) {
+    const y0 = ci === 0 ? 0.28 : ci === 1 ? 0.36 : 0.23
+    const amp = ci === 0 ? 0.068 : ci === 1 ? 0.052 : 0.044
+    const freq = ci === 0 ? 2.2 : ci === 1 ? 2.9 : 3.4
+    const speed = ci === 0 ? 0.38 : ci === 1 ? -0.3 : 0.22
+    const hScale = ci === 0 ? 0.27 : ci === 1 ? 0.22 : 0.16
+    c.fillStyle = ci === 2 ? 'rgba(139, 92, 246, 0.24)' : ((ci === 0 ? cachedAurora1 : cachedAurora2) ?? '#2dd4bf')
     for (let i = 0; i < cols; i++) {
       const u = i / cols
       const x = u * w
       const wave =
         Math.sin(u * Math.PI * freq + t * speed + ci * 2.1) * h * amp +
         Math.cos(u * Math.PI * freq * 1.8 - t * speed * 0.7) * h * amp * 0.36
-      const baseY = h * y0 + wave + py * 0.3
+      const baseY = h * y0 + wave + py * (0.28 + ci * 0.08)
       const shimmer = 0.55 + 0.45 * Math.sin(u * 18 + t * (1.6 + ci * 0.5))
-      const colH = h * hScale * (0.72 + shimmer * 0.4) * (0.8 + energy * 0.28)
-      c.globalAlpha = 0.52 + shimmer * 0.38
-      c.fillRect(x, baseY - colH, colW, colH * 1.1)
+      const colH = h * hScale * (0.72 + shimmer * 0.4) * (0.8 + energy * 0.3)
+      c.globalAlpha = (ci === 2 ? 0.34 : 0.54) + shimmer * 0.36
+      c.fillRect(x, baseY - colH, colW, colH * 1.12)
     }
   }
 
-  const rippleLines = 15
+  // 3. Drifting luminous mist along the forest shoreline
+  for (let i = 0; i < 4; i++) {
+    const mx = (((0.15 + i * 0.26 + t * (0.008 + i * 0.002)) % 1.3) - 0.15) * sceneW - offsetX + px * 0.3
+    const my = horizonY - 2 + Math.sin(t * 0.5 + i) * 5
+    stampGlow(c, spMint, mx, my, Math.min(sceneW, h) * 0.22, 0.09 + energy * 0.06)
+  }
+
+  // 4. Real-time 2D wave-equation lake water interference physics (responds to drops & cursor!)
+  stepAndDrawWaterPhysics(c, w, h, horizonY, t, 'nature')
+
+  // 5. Moon & aurora lake reflection ripples
+  const rippleLines = 16
   for (let i = 0; i < rippleLines; i++) {
     const frac = i / rippleLines
     const y = horizonY + 4 + frac * frac * (h - horizonY - 4)
     const drift = Math.sin(t * 1.5 + i * 1.4) * (9 + frac * 20)
     const barW = (0.14 + frac * 0.24) * sceneW
-    const alpha = (1 - frac * 0.65) * (0.15 + energy * 0.12)
+    const alpha = (1 - frac * 0.65) * (0.16 + energy * 0.14)
 
-    c.globalAlpha = alpha * 1.35
+    c.globalAlpha = alpha * 1.4
     c.fillStyle = '#d8fff4'
     c.fillRect(moonX - barW * 0.22 + drift * 0.5, y, barW * 0.44, 1.4 + frac * 1.8)
 
-    c.globalAlpha = alpha * 0.88
-    c.fillStyle = '#2de6b9'
+    c.globalAlpha = alpha * 0.92
+    c.fillStyle = i % 3 === 0 ? '#a78bfa' : '#2de6b9'
     c.fillRect(sceneW * 0.36 - offsetX - barW * 0.5 - drift, y + 1.5, barW, 1.2 + frac * 1.5)
   }
 
-  for (let i = 0; i < Math.min(28, particles.length); i++) {
+  // 5. Glowing fireflies with subtle curved light trails
+  c.lineCap = 'round'
+  for (let i = 0; i < Math.min(30, particles.length); i++) {
     const p = particles[i]!
     const x = (((p.x + Math.sin(t * 0.42 + p.phase) * p.sway) % 1) + 1) % 1 * sceneW - offsetX + px * 0.5
     const y = (0.46 + ((((p.y - t * p.vy * 0.24) % 1) + 1) % 1) * 0.5) * h + py * 0.35
+    const prevX = (((p.x + Math.sin((t - 0.14) * 0.42 + p.phase) * p.sway) % 1) + 1) % 1 * sceneW - offsetX + px * 0.5
+    const prevY = (0.46 + ((((p.y - (t - 0.14) * p.vy * 0.24) % 1) + 1) % 1) * 0.5) * h + py * 0.35
     const pulse = 0.35 + 0.65 * Math.sin(t * 2.4 + p.phase)
-    stampGlow(c, spMint, x, y, p.size * (3.1 + energy * 1.3), p.alpha * pulse * 0.82)
+    if (Math.abs(x - prevX) < 30 && Math.abs(y - prevY) < 30) {
+      c.strokeStyle = '#99f6e4'
+      c.lineWidth = Math.max(0.8, p.size * 0.55)
+      c.globalAlpha = p.alpha * pulse * 0.36
+      c.beginPath()
+      c.moveTo(prevX, prevY)
+      c.lineTo(x, y)
+      c.stroke()
+    }
+    stampGlow(c, spMint, x, y, p.size * (3.2 + energy * 1.4), p.alpha * pulse * 0.85)
   }
   c.restore()
 }
 
 function renderTechnologyLive(c: CanvasRenderingContext2D, w: number, h: number, t: number, offsetX: number) {
   const horizonY = h * 0.72
+  const px = smoothPx * 14
+  const py = smoothPy * 10
   c.save()
   c.globalCompositeOperation = 'lighter'
 
-  // Slow-sweeping atmospheric searchlights behind skyline
+  // 1. 3D Projected Holographic Orbital Core hovering above the central megatower
+  const holoX = sceneW * 0.5 - offsetX + px * 0.28
+  const holoY = h * 0.19 + py * 0.2
+  const holoR = Math.min(sceneW, h) * 0.088
+  if (holoX > -holoR * 2.5 && holoX < w + holoR * 2.5) {
+    stampGlow(c, spCyan, holoX, holoY, holoR * 2.1, 0.16 + energy * 0.16)
+    stampGlow(c, spViolet, holoX, holoY, holoR * 1.3, 0.14 + energy * 0.12)
+
+    // Dual tilted 3D orbital rings
+    c.save()
+    c.translate(holoX, holoY)
+    for (let ring = 0; ring < 2; ring++) {
+      c.save()
+      c.rotate((ring === 0 ? 0.38 : -0.52) + Math.sin(t * 0.5 + ring) * 0.12)
+      c.scale(1, ring === 0 ? 0.34 : 0.42)
+      c.strokeStyle = ring === 0 ? '#7df9ff' : '#c084fc'
+      c.lineWidth = 1.4
+      c.globalAlpha = 0.32 + energy * 0.26
+      c.beginPath()
+      c.arc(0, 0, holoR * (1.35 + ring * 0.22), 0, Math.PI * 2)
+      c.stroke()
+      // Orbiting data satellite dot
+      const satA = t * (ring === 0 ? 1.5 : -1.1) + ring * 2.2
+      const sx = Math.cos(satA) * holoR * (1.35 + ring * 0.22)
+      const sy = Math.sin(satA) * holoR * (1.35 + ring * 0.22)
+      stampGlow(c, ring === 0 ? spCyan : spPink, sx, sy, 6.5, 0.9)
+      c.restore()
+    }
+
+    // 3D Fibonacci-projected wireframe sphere with dynamic neighbor links & depth sorting
+    const rotY = t * 0.68 + smoothPx * 1.1
+    const rotX = 0.3 + smoothPy * 0.85
+    const cosY = Math.cos(rotY), sinY = Math.sin(rotY)
+    const cosX = Math.cos(rotX), sinX = Math.sin(rotX)
+    const nodeCount = isMobileDevice() ? 24 : 56
+    const projNodes: { sx: number; sy: number; z: number; depth: number; pink: boolean }[] = []
+    for (let i = 0; i < nodeCount; i++) {
+      const phi = Math.acos(1 - (2 * (i + 0.5)) / nodeCount)
+      const theta = Math.PI * (1 + Math.sqrt(5)) * i
+      const pulseR = holoR * (0.76 + 0.05 * Math.sin(t * 2.4 + phi * 3))
+      const x0 = Math.sin(phi) * Math.cos(theta) * pulseR
+      const y0 = Math.cos(phi) * pulseR
+      const z0 = Math.sin(phi) * Math.sin(theta) * pulseR
+      const x1 = x0 * cosY - z0 * sinY
+      const z1 = x0 * sinY + z0 * cosY
+      const y2 = y0 * cosX - z1 * sinX
+      const z2 = y0 * sinX + z1 * cosX
+      const depth = Math.max(0.1, Math.min(1, 0.5 + 0.5 * (z2 / holoR)))
+      projNodes.push({ sx: x1, sy: y2, z: z2, depth, pink: i % 3 === 0 })
+    }
+
+    // Dynamic glowing wireframe links between nearby front-hemisphere nodes
+    c.lineWidth = 0.7
+    const maxLinkD2 = holoR * holoR * 0.24
+    for (let i = 0; i < projNodes.length; i++) {
+      const a = projNodes[i]!
+      if (a.z < -holoR * 0.25) continue
+      for (let j = i + 1; j < projNodes.length; j++) {
+        const b = projNodes[j]!
+        const dx = a.sx - b.sx
+        const dy = a.sy - b.sy
+        const d2 = dx * dx + dy * dy
+        if (d2 < maxLinkD2) {
+          c.strokeStyle = a.pink ? '#e879f9' : '#7df9ff'
+          c.globalAlpha = (1 - d2 / maxLinkD2) * a.depth * (0.34 + energy * 0.34)
+          c.beginPath()
+          c.moveTo(a.sx, a.sy)
+          c.lineTo(b.sx, b.sy)
+          c.stroke()
+        }
+      }
+    }
+
+    for (let i = 0; i < projNodes.length; i++) {
+      const p = projNodes[i]!
+      c.fillStyle = p.pink ? '#f0abfc' : '#7df9ff'
+      c.globalAlpha = (0.25 + p.depth * 0.72) * (0.68 + energy * 0.32)
+      c.beginPath()
+      c.arc(p.sx, p.sy, 1.0 + p.depth * 1.65, 0, Math.PI * 2)
+      c.fill()
+    }
+    c.restore()
+  }
+
+  // 2. Subtle periodic holographic skyline scanline sweeping upward
+  const scanPhase = (t * 0.16) % 1
+  if (scanPhase < 0.65) {
+    const scanY = horizonY - (scanPhase / 0.65) * horizonY * 0.92
+    const fade = Math.sin((scanPhase / 0.65) * Math.PI)
+    c.strokeStyle = '#38bdf8'
+    c.lineWidth = 1.2
+    c.globalAlpha = fade * (0.16 + energy * 0.14)
+    c.beginPath()
+    c.moveTo(0, scanY)
+    c.lineTo(w, scanY)
+    c.stroke()
+  }
+
+  // 3. Fine diagonal cyber rain streaks catching neon skyline glow
+  c.strokeStyle = '#7dd3fc'
+  c.lineWidth = 0.85
+  for (let i = 0; i < Math.min(20, rainCols.length); i++) {
+    const rc = rainCols[i]!
+    const ry = ((rc.y + t * (0.45 + rc.speed * 0.8)) % 1.1 - 0.05) * horizonY
+    const rx = rc.x * sceneW - offsetX - ry * 0.08
+    if (rx < -20 || rx > w + 20) continue
+    c.globalAlpha = rc.alpha * (0.14 + energy * 0.1)
+    c.beginPath()
+    c.moveTo(rx, ry)
+    c.lineTo(rx - 2.5, ry + 14 + rc.len * 35)
+    c.stroke()
+  }
+
+  // 4. Slow-sweeping atmospheric searchlights behind skyline
   c.fillStyle = '#5eead4'
   for (let i = 0; i < 3; i++) {
     const originX = sceneW * (0.28 + i * 0.22) - offsetX
@@ -1343,6 +1767,9 @@ function renderTechnologyLive(c: CanvasRenderingContext2D, w: number, h: number,
     c.fillStyle = car.lane === 0 ? '#ffe8b0' : '#ff6b7a'
     c.fillRect(x - car.len * 0.7, horizonY + 8 + (i % 5) * 7, car.len * 1.4, 1.4)
   }
+
+  // Real-time 2D wave-equation bay water interference physics
+  stepAndDrawWaterPhysics(c, w, h, horizonY, t, 'technology')
 
   // Shimmering bay water reflection ripples
   const rows = 14
@@ -1431,6 +1858,132 @@ function drawRealisticBalloon(
   c.restore()
 }
 
+function drawSunsetSailboat(
+  c: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  scale: number,
+  t: number,
+) {
+  const bob = Math.sin(t * 1.85) * 2.1 * scale
+  const tilt = Math.sin(t * 1.4) * 0.036
+
+  c.save()
+  c.translate(x, y + bob)
+
+  // Soft water reflection & wake ripples below the hull
+  c.save()
+  c.globalAlpha = 0.34
+  c.fillStyle = '#180c1c'
+  for (let i = 0; i < 4; i++) {
+    const ry = 4 * scale + i * 3.4 * scale
+    const rw = (22 - i * 3.5) * scale + Math.sin(t * 2.6 + i * 1.4) * 3 * scale
+    c.fillRect(-rw * 0.5, ry, rw, 1.8 * scale)
+  }
+  c.globalCompositeOperation = 'lighter'
+  c.strokeStyle = 'rgba(255, 206, 132, 0.42)'
+  c.lineWidth = Math.max(1, 1.15 * scale)
+  for (let i = 0; i < 3; i++) {
+    const wakeX = -(18 + i * 13) * scale - ((t * 14) % 12) * scale
+    const wakeW = (10 + i * 5) * scale
+    c.globalAlpha = 0.38 - i * 0.1
+    c.beginPath()
+    c.moveTo(wakeX, (2.5 + i * 1.4) * scale)
+    c.lineTo(wakeX - wakeW, (2.5 + i * 1.4) * scale)
+    c.stroke()
+  }
+  c.restore()
+
+  c.rotate(tilt)
+
+  // Main mast & boom
+  const mastH = 38 * scale
+  c.strokeStyle = '#2a1626'
+  c.lineWidth = Math.max(1.2, 1.7 * scale)
+  c.beginPath()
+  c.moveTo(0, -1 * scale)
+  c.lineTo(0, -mastH)
+  c.stroke()
+
+  // Main sail (left/aft, billowing forward with warm sunset backlight)
+  const billow = (3.5 + Math.sin(t * 2.2) * 0.9) * scale
+  c.beginPath()
+  c.moveTo(-1.2 * scale, -mastH + 2 * scale)
+  c.quadraticCurveTo(-18 * scale - billow, -mastH * 0.52, -16 * scale, -7 * scale)
+  c.lineTo(-1.2 * scale, -7 * scale)
+  c.closePath()
+  const mainSailGrad = c.createLinearGradient(-18 * scale, -mastH * 0.5, 0, -mastH * 0.5)
+  mainSailGrad.addColorStop(0, '#361a2e')
+  mainSailGrad.addColorStop(0.68, '#7a3b42')
+  mainSailGrad.addColorStop(1, '#f4b16e')
+  c.fillStyle = mainSailGrad
+  c.fill()
+  c.strokeStyle = 'rgba(255, 224, 166, 0.72)'
+  c.lineWidth = Math.max(0.8, 0.95 * scale)
+  c.stroke()
+
+  // Foresail / jib (right/bow)
+  c.beginPath()
+  c.moveTo(1.2 * scale, -mastH + 5 * scale)
+  c.quadraticCurveTo(13 * scale + billow * 0.7, -mastH * 0.45, 19 * scale, -6.5 * scale)
+  c.lineTo(1.2 * scale, -7.5 * scale)
+  c.closePath()
+  const jibGrad = c.createLinearGradient(0, -mastH * 0.45, 19 * scale, -mastH * 0.45)
+  jibGrad.addColorStop(0, '#f7c17c')
+  jibGrad.addColorStop(0.45, '#9d4d46')
+  jibGrad.addColorStop(1, '#3b1c30')
+  c.fillStyle = jibGrad
+  c.fill()
+  c.strokeStyle = 'rgba(255, 232, 182, 0.68)'
+  c.lineWidth = Math.max(0.8, 0.9 * scale)
+  c.stroke()
+
+  // Masthead fluttering pennant
+  const flutter = Math.sin(t * 6.5) * 2.2 * scale
+  c.fillStyle = '#ff9f68'
+  c.beginPath()
+  c.moveTo(0, -mastH)
+  c.lineTo(-8 * scale, -mastH + 1.4 * scale + flutter)
+  c.lineTo(0, -mastH + 3.2 * scale)
+  c.closePath()
+  c.fill()
+
+  // Curved wooden hull
+  c.beginPath()
+  c.moveTo(-21 * scale, -4.5 * scale)
+  c.quadraticCurveTo(0, -2.2 * scale, 24 * scale, -5.5 * scale)
+  c.quadraticCurveTo(18 * scale, 3.8 * scale, 10 * scale, 4.2 * scale)
+  c.lineTo(-14 * scale, 4.2 * scale)
+  c.quadraticCurveTo(-19 * scale, 3.2 * scale, -21 * scale, -4.5 * scale)
+  c.closePath()
+  const hullGrad = c.createLinearGradient(0, -5 * scale, 0, 4.5 * scale)
+  hullGrad.addColorStop(0, '#4a2333')
+  hullGrad.addColorStop(0.55, '#1d0e1c')
+  hullGrad.addColorStop(1, '#0e0712')
+  c.fillStyle = hullGrad
+  c.fill()
+
+  // Sunset golden rim highlight along the gunwale
+  c.strokeStyle = 'rgba(255, 212, 138, 0.78)'
+  c.lineWidth = Math.max(0.9, 1.15 * scale)
+  c.beginPath()
+  c.moveTo(-20 * scale, -4.3 * scale)
+  c.quadraticCurveTo(0, -2.2 * scale, 23.2 * scale, -5.3 * scale)
+  c.stroke()
+
+  // Warm glowing deck lantern
+  c.save()
+  c.globalCompositeOperation = 'lighter'
+  stampGlow(c, spAmber, -5 * scale, -5.2 * scale, 7.5 * scale, 0.78)
+  c.fillStyle = '#fff2c2'
+  c.beginPath()
+  c.arc(-5 * scale, -5.2 * scale, Math.max(1.2, 1.5 * scale), 0, Math.PI * 2)
+  c.fill()
+  c.restore()
+
+  c.restore()
+}
+
 function renderJourneyLive(c: CanvasRenderingContext2D, w: number, h: number, t: number, offsetX: number) {
   const horizonY = h * 0.71
   const sunX = sceneW * 0.52 - offsetX
@@ -1442,6 +1995,23 @@ function renderJourneyLive(c: CanvasRenderingContext2D, w: number, h: number, t:
 
   c.save()
   c.globalCompositeOperation = 'lighter'
+
+  // Soft warm god-rays radiating gently from the low sunset behind the clouds
+  c.fillStyle = '#ffd08a'
+  for (let r = -2; r <= 2; r++) {
+    const rayAng = -Math.PI * 0.5 + r * 0.26 + Math.sin(t * 0.25 + r) * 0.04
+    const rayLen = h * 0.86
+    const rxEnd = sunX + Math.cos(rayAng) * rayLen
+    const ryEnd = vanishY + Math.sin(rayAng) * rayLen
+    c.globalAlpha = (0.022 + energy * 0.018) * (0.75 + 0.25 * Math.sin(t * 0.55 + r))
+    c.beginPath()
+    c.moveTo(sunX - 10, vanishY)
+    c.lineTo(sunX + 10, vanishY)
+    c.lineTo(rxEnd + 46, ryEnd)
+    c.lineTo(rxEnd - 46, ryEnd)
+    c.closePath()
+    c.fill()
+  }
 
   for (let i = 0; i < Math.min(28, stars.length); i++) {
     const s = stars[i]!
@@ -1506,6 +2076,29 @@ function renderJourneyLive(c: CanvasRenderingContext2D, w: number, h: number, t:
   }
   c.restore()
 
+  // Sunset sailboat cruising across the golden ocean reflection
+  const boatProgress = ((0.44 + t * 0.0055) % 0.44) + 0.28 // gently loops across 0.28..0.72 of panorama
+  const baseBoatX = boatProgress * sceneW - offsetX + px * 0.35
+  const baseBoatY = horizonY + (h - horizonY) * 0.23 + py * 0.2
+  const boatPush = 1 + warpCurve * 0.65
+  const boatX = sunX + (baseBoatX - sunX) * boatPush
+  const boatY = vanishY + (baseBoatY - vanishY) * boatPush
+  const boatScale = Math.max(0.75, minDim / 520) * (1 + warpCurve * 0.55)
+
+  // Perturb real-time 2D wave-equation ocean at the sailboat's bow & stern wake!
+  if (!isMobileDevice() && boatX > 10 && boatX < w - 10 && h > horizonY + 12) {
+    ensureWaterPhysics()
+    const gx = (boatX / w) * RIPPLE_W
+    const gy = Math.max(2, Math.min(RIPPLE_H - 3, ((boatY - horizonY) / (h - horizonY)) * RIPPLE_H))
+    dropWaterRipple(gx - 2.5, gy + 0.5, 115, 1)
+    dropWaterRipple(gx + 2.2, gy, 90, 1)
+  }
+  stepAndDrawWaterPhysics(c, w, h, horizonY, t, 'journey')
+
+  if (boatX > -120 && boatX < w + 120) {
+    drawSunsetSailboat(c, boatX, boatY, boatScale, t)
+  }
+
   for (let i = 0; i < balloons.length; i++) {
     const b = balloons[i]!
     const baseBx = (((b.x + t * b.speedX * (0.75 + energy * 0.35)) % 1.24) - 0.12) * sceneW - offsetX + px * b.scale * 0.5
@@ -1520,18 +2113,32 @@ function renderJourneyLive(c: CanvasRenderingContext2D, w: number, h: number, t:
     drawRealisticBalloon(c, bx, by, r, b.palette, burner)
   }
 
+  // Floating golden dusk motes catching the warm sea breeze
+  c.save()
+  c.globalCompositeOperation = 'lighter'
+  for (let i = 0; i < Math.min(16, particles.length); i++) {
+    const p = particles[i]!
+    const mx = (((p.x + t * 0.018 + Math.sin(t * 0.5 + p.phase) * 0.02) % 1) + 1) % 1 * sceneW - offsetX + px * 0.35
+    const my = (((p.y - t * 0.012) % 1) + 1) % 1 * horizonY + py * 0.2
+    const fl = 0.35 + 0.65 * Math.sin(t * 2.0 + p.phase)
+    stampGlow(c, spGold, mx, my, p.size * 2.1, p.alpha * fl * 0.45)
+  }
+  c.restore()
+
   c.save()
   c.strokeStyle = 'rgba(42, 20, 36, 0.72)'
   c.lineWidth = 1.4
-  for (let i = 0; i < 4; i++) {
-    const u = (t * (0.024 + i * 0.004) + journeyRush * 0.35 + i * 0.24) % 1.2 - 0.1
+  for (let i = 0; i < 6; i++) {
+    const far = i >= 4
+    const u = (t * (far ? 0.014 : 0.024 + i * 0.004) + journeyRush * 0.35 + i * 0.19) % 1.2 - 0.1
     const bx = u * sceneW - offsetX
-    const by = h * (0.36 + i * 0.045) + Math.sin(t * 1.8 + i) * 5
-    const flap = Math.sin(t * (5.2 + warpCurve * 8) + i * 1.7) * 3.5
+    const by = h * ((far ? 0.44 : 0.34) + (i % 4) * 0.038) + Math.sin(t * 1.8 + i) * (far ? 3 : 5)
+    const span = far ? 4 : 6
+    const flap = Math.sin(t * (5.2 + warpCurve * 8) + i * 1.7) * (far ? 2.2 : 3.5)
     c.beginPath()
-    c.moveTo(bx - 6, by + flap)
-    c.quadraticCurveTo(bx - 3, by - 3, bx, by)
-    c.quadraticCurveTo(bx + 3, by - 3, bx + 6, by + flap)
+    c.moveTo(bx - span, by + flap)
+    c.quadraticCurveTo(bx - span * 0.5, by - 3, bx, by)
+    c.quadraticCurveTo(bx + span * 0.5, by - 3, bx + span, by + flap)
     c.stroke()
   }
   c.restore()
@@ -1670,7 +2277,7 @@ function renderHistoryLive(c: CanvasRenderingContext2D, w: number, h: number, t:
       c.restore()
     }
 
-    // Outer slow-rotating celestial dial ring with ticks
+    // Outer slow-rotating celestial dial ring with ticks & ancient orbital arcs
     const dialR = baseUnit * 0.25 * (1 + warpProgress * 0.08)
     c.save()
     c.translate(gearCenterX, gearCenterY)
@@ -1687,6 +2294,18 @@ function renderHistoryLive(c: CanvasRenderingContext2D, w: number, h: number, t:
       c.lineTo(Math.cos(a) * dialR, Math.sin(a) * dialR)
     }
     c.stroke()
+
+    // Outer celestial star-trail arcs
+    c.strokeStyle = '#ffd17a'
+    c.globalAlpha = gearAlpha * 0.45
+    c.lineWidth = 1.0
+    for (let arcIdx = 0; arcIdx < 3; arcIdx++) {
+      const ar = dialR * (1.1 + arcIdx * 0.11)
+      const aStart = arcIdx * 2.1 + dialPhase * (arcIdx % 2 === 0 ? 1.4 : -0.9)
+      c.beginPath()
+      c.arc(0, 0, ar, aStart, aStart + 1.15)
+      c.stroke()
+    }
     c.restore()
 
     // 1. Main central chronometer gear (18 teeth, clockwise)
@@ -1761,6 +2380,14 @@ function renderHistoryLive(c: CanvasRenderingContext2D, w: number, h: number, t:
     const flick = 0.72 + 0.28 * Math.sin(t * 8.5 + i * 2.3) * Math.cos(t * 5.1 + i)
     stampGlow(c, spAmber, bx, br.y - 3, 28 * flick, 0.68 * flick)
     stampGlow(c, spGold, bx, br.y - 5, 11 * flick, 0.92 * flick)
+    // Rising fiery embers drifting upward from each bronze brazier
+    for (let e = 0; e < 5; e++) {
+      const ep = (t * (0.42 + e * 0.09) + i * 0.4 + e * 0.21) % 1
+      const ex = bx + Math.sin(t * 3.2 + e * 2.1 + i) * (4 + ep * 14)
+      const ey = br.y - 6 - ep * 64
+      const eAlpha = (1 - ep) * 0.85
+      stampGlow(c, e % 2 === 0 ? spAmber : spCrimson, ex, ey, (1 - ep * 0.6) * 4.2, eAlpha)
+    }
   }
 
   for (let i = 0; i < 8; i++) {
@@ -1783,9 +2410,12 @@ function renderHistoryLive(c: CanvasRenderingContext2D, w: number, h: number, t:
   }
 
   c.restore()
+
+  // Interactive Curl vector-field golden time-sand vortex (reacts to mouse!)
+  stepAndDrawFlowField(c, w, h, t, 'history')
 }
 
-function renderCourageLive(c: CanvasRenderingContext2D, _w: number, h: number, t: number, offsetX: number) {
+function renderCourageLive(c: CanvasRenderingContext2D, w: number, h: number, t: number, offsetX: number) {
   const st = t * 0.48
   const px = smoothPx * 16
   const py = smoothPy * 12
@@ -1832,28 +2462,48 @@ function renderCourageLive(c: CanvasRenderingContext2D, _w: number, h: number, t
     c.restore()
   }
 
+  // Twin soaring alpine eagles (foreground + distant silhouette)
   c.save()
-  const ex = (((st * 0.045 + 0.18) % 1.24) - 0.12) * sceneW - offsetX
-  const ey = h * 0.26 + Math.sin(st * 0.9) * 10
-  const wing = Math.sin(st * 3.2) * 4
-  c.strokeStyle = 'rgba(28, 10, 20, 0.85)'
-  c.lineWidth = 2
-  c.beginPath()
-  c.moveTo(ex - 11, ey + wing)
-  c.quadraticCurveTo(ex - 5, ey - 4, ex, ey)
-  c.quadraticCurveTo(ex + 5, ey - 4, ex + 11, ey + wing)
-  c.stroke()
-  c.restore()
-
-  c.save()
-  c.globalCompositeOperation = 'lighter'
-  for (let i = 0; i < Math.min(34, particles.length); i++) {
-    const p = particles[i]!
-    const x = (((p.x + st * (0.065 + energy * 0.045)) % 1) + 1) % 1 * sceneW - offsetX
-    const y = (((p.y - st * (0.03 + p.vy * 0.35)) % 1) + 1) % 1 * h
-    stampGlow(c, i % 3 === 0 ? spWhite : spGold, x, y, p.size * 2.2, p.alpha * 0.72)
+  for (let e = 0; e < 2; e++) {
+    const far = e === 1
+    const ex = (((st * (far ? 0.032 : 0.045) + (far ? 0.62 : 0.18)) % 1.24) - 0.12) * sceneW - offsetX
+    const ey = h * (far ? 0.33 : 0.25) + Math.sin(st * (far ? 0.75 : 0.9) + e * 2) * (far ? 7 : 10)
+    const span = far ? 7 : 11.5
+    const wing = Math.sin(st * (far ? 3.8 : 3.2) + e * 1.6) * (far ? 2.6 : 4.2)
+    c.strokeStyle = far ? 'rgba(42, 16, 28, 0.62)' : 'rgba(28, 10, 20, 0.88)'
+    c.lineWidth = far ? 1.4 : 2.1
+    c.beginPath()
+    c.moveTo(ex - span, ey + wing)
+    c.quadraticCurveTo(ex - span * 0.45, ey - 4, ex, ey)
+    c.quadraticCurveTo(ex + span * 0.45, ey - 4, ex + span, ey + wing)
+    c.stroke()
   }
   c.restore()
+
+  // Sunlit alpine spindrift snow streams + rising golden embers
+  c.save()
+  c.globalCompositeOperation = 'lighter'
+  c.lineCap = 'round'
+  for (let i = 0; i < Math.min(34, particles.length); i++) {
+    const p = particles[i]!
+    const x = (((p.x + st * (0.085 + energy * 0.055)) % 1) + 1) % 1 * sceneW - offsetX
+    const y = (((p.y - st * (0.028 + p.vy * 0.35)) % 1) + 1) % 1 * h
+    if (i < 16) {
+      // Wind-swept sunlit snow streak off the mountain ridge
+      c.strokeStyle = i % 2 === 0 ? '#fff5df' : '#ffd28a'
+      c.lineWidth = Math.max(0.8, p.size * 0.55)
+      c.globalAlpha = p.alpha * (0.34 + energy * 0.24)
+      c.beginPath()
+      c.moveTo(x, y)
+      c.lineTo(x - (14 + p.size * 8), y + 4 + p.size * 2)
+      c.stroke()
+    }
+    stampGlow(c, i % 3 === 0 ? spWhite : spGold, x, y, p.size * 2.4, p.alpha * 0.78)
+  }
+  c.restore()
+
+  // Interactive Curl vector-field alpine wind & sunlit spindrift vortex
+  stepAndDrawFlowField(c, w, h, t, 'courage')
 }
 
 function renderNavTheme(c: CanvasRenderingContext2D, w: number, h: number, t: number) {
@@ -2021,6 +2671,259 @@ function renderNavTheme(c: CanvasRenderingContext2D, w: number, h: number, t: nu
   c.restore()
 }
 
+function renderGalleryWebGLOverlay(
+  c: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  t: number,
+  offsetX: number,
+) {
+  const px = smoothPx * 14
+  const py = smoothPy * 10
+  const warpCurve = warpProgress * warpProgress
+
+  if (props.theme === 'nature') {
+    c.save()
+    c.globalCompositeOperation = 'lighter'
+    c.lineCap = 'round'
+    // Periodic shooting stars streaking across the aurora sky
+    for (let m = 0; m < 2; m++) {
+      const cycle = (t * 0.22 + m * 0.53) % 1
+      if (cycle < 0.16) {
+        const p = cycle / 0.16
+        const fade = Math.sin(p * Math.PI)
+        const startX = sceneW * (m === 0 ? 0.24 : 0.76) - offsetX
+        const startY = h * (m === 0 ? 0.12 : 0.18)
+        const dir = m === 0 ? 1 : -1
+        const mx = startX + dir * p * sceneW * 0.24
+        const my = startY + p * h * 0.14
+        c.strokeStyle = '#e0fff6'
+        c.lineWidth = 1.6
+        c.globalAlpha = fade * 0.88
+        c.beginPath()
+        c.moveTo(mx, my)
+        c.lineTo(mx - dir * 60 * fade, my - 28 * fade)
+        c.stroke()
+        stampGlow(c, spWhite, mx, my, 8 * fade, fade * 0.95)
+      }
+    }
+    // Glowing fireflies with delicate light trails
+    for (let i = 0; i < Math.min(26, particles.length); i++) {
+      const p = particles[i]!
+      const x = (((p.x + Math.sin(t * 0.42 + p.phase) * p.sway) % 1) + 1) % 1 * sceneW - offsetX + px * 0.5
+      const y = (0.48 + ((((p.y - t * p.vy * 0.24) % 1) + 1) % 1) * 0.48) * h + py * 0.35
+      const pulse = 0.35 + 0.65 * Math.sin(t * 2.4 + p.phase)
+      stampGlow(c, spMint, x, y, p.size * (3.2 + energy * 1.4), p.alpha * pulse * 0.85)
+    }
+    c.restore()
+    return
+  }
+
+  if (props.theme === 'technology') {
+    c.save()
+    c.globalCompositeOperation = 'lighter'
+    // 3D Projected Fibonacci Hologram Core hovering above the cyber skyline
+    const holoX = sceneW * 0.5 - offsetX + px * 0.3
+    const holoY = h * 0.22 + py * 0.22
+    const holoR = Math.min(sceneW, h) * 0.095
+    if (holoX > -holoR * 2.5 && holoX < w + holoR * 2.5) {
+      stampGlow(c, spCyan, holoX, holoY, holoR * 2.0, 0.16 + energy * 0.18)
+      c.save()
+      c.translate(holoX, holoY)
+      for (let ring = 0; ring < 2; ring++) {
+        c.save()
+        c.rotate((ring === 0 ? 0.38 : -0.52) + Math.sin(t * 0.5 + ring) * 0.12)
+        c.scale(1, ring === 0 ? 0.34 : 0.42)
+        c.strokeStyle = ring === 0 ? '#7df9ff' : '#e879f9'
+        c.lineWidth = 1.4
+        c.globalAlpha = 0.38 + energy * 0.3
+        c.beginPath()
+        c.arc(0, 0, holoR * (1.35 + ring * 0.22), 0, Math.PI * 2)
+        c.stroke()
+        const satA = t * (ring === 0 ? 1.5 : -1.1) + ring * 2.2
+        stampGlow(c, ring === 0 ? spCyan : spPink, Math.cos(satA) * holoR * (1.35 + ring * 0.22), Math.sin(satA) * holoR * (1.35 + ring * 0.22), 6.5, 0.92)
+        c.restore()
+      }
+
+      const rotY = t * 0.68 + smoothPx * 1.15
+      const rotX = 0.3 + smoothPy * 0.85
+      const cosY = Math.cos(rotY), sinY = Math.sin(rotY)
+      const cosX = Math.cos(rotX), sinX = Math.sin(rotX)
+      const nodeCount = isMobileDevice() ? 24 : 56
+      const projNodes: { sx: number; sy: number; z: number; depth: number; pink: boolean }[] = []
+      for (let i = 0; i < nodeCount; i++) {
+        const phi = Math.acos(1 - (2 * (i + 0.5)) / nodeCount)
+        const theta = Math.PI * (1 + Math.sqrt(5)) * i
+        const pulseR = holoR * (0.78 + 0.05 * Math.sin(t * 2.4 + phi * 3))
+        const x0 = Math.sin(phi) * Math.cos(theta) * pulseR
+        const y0 = Math.cos(phi) * pulseR
+        const z0 = Math.sin(phi) * Math.sin(theta) * pulseR
+        const x1 = x0 * cosY - z0 * sinY
+        const z1 = x0 * sinY + z0 * cosY
+        const y2 = y0 * cosX - z1 * sinX
+        const z2 = y0 * sinX + z1 * cosX
+        const depth = Math.max(0.1, Math.min(1, 0.5 + 0.5 * (z2 / holoR)))
+        projNodes.push({ sx: x1, sy: y2, z: z2, depth, pink: i % 3 === 0 })
+      }
+      c.lineWidth = 0.72
+      const maxLinkD2 = holoR * holoR * 0.25
+      for (let i = 0; i < projNodes.length; i++) {
+        const a = projNodes[i]!
+        if (a.z < -holoR * 0.25) continue
+        for (let j = i + 1; j < projNodes.length; j++) {
+          const b = projNodes[j]!
+          const dx = a.sx - b.sx
+          const dy = a.sy - b.sy
+          const d2 = dx * dx + dy * dy
+          if (d2 < maxLinkD2) {
+            c.strokeStyle = a.pink ? '#e879f9' : '#7df9ff'
+            c.globalAlpha = (1 - d2 / maxLinkD2) * a.depth * (0.36 + energy * 0.36)
+            c.beginPath()
+            c.moveTo(a.sx, a.sy)
+            c.lineTo(b.sx, b.sy)
+            c.stroke()
+          }
+        }
+      }
+      for (let i = 0; i < projNodes.length; i++) {
+        const p = projNodes[i]!
+        c.fillStyle = p.pink ? '#f0abfc' : '#7df9ff'
+        c.globalAlpha = (0.28 + p.depth * 0.72) * (0.7 + energy * 0.3)
+        c.beginPath()
+        c.arc(p.sx, p.sy, 1.0 + p.depth * 1.65, 0, Math.PI * 2)
+        c.fill()
+      }
+      c.restore()
+    }
+
+    // Aerial cyber-drones cruising across the neon skyline
+    c.lineCap = 'round'
+    for (let i = 0; i < drones.length; i++) {
+      const d = drones[i]!
+      const prog = (t * d.speed * (0.72 + energy * 0.38) + d.phase) % 1.2 - 0.1
+      const sx = d.dir === 1 ? prog * sceneW : (1 - prog) * sceneW
+      const x = sx - offsetX
+      if (x < -40 || x > w + 40) continue
+      const y = d.y * h + Math.sin(t * 0.7 + d.phase * 6) * 5
+      const tailLen = (20 + d.size * 15) * d.dir
+      c.globalAlpha = 0.48 + energy * 0.32
+      c.strokeStyle = d.cyan ? '#7df9ff' : '#ff7b9c'
+      c.lineWidth = d.size * 0.9
+      c.beginPath()
+      c.moveTo(x, y)
+      c.lineTo(x - tailLen, y)
+      c.stroke()
+      stampGlow(c, d.cyan ? spCyan : spCrimson, x, y, d.size * 3.0, 0.92)
+    }
+    c.restore()
+    return
+  }
+
+  if (props.theme === 'journey') {
+    const horizonY = h * 0.71
+    const sunX = sceneW * 0.52 - offsetX
+    const vanishY = horizonY * 0.9
+    const minDim = Math.min(sceneW, h)
+
+    // Forward-rush speed streaks during click warp
+    if (warpProgress > 0.02) {
+      c.save()
+      c.globalCompositeOperation = 'lighter'
+      const streakCount = 24
+      const maxR = Math.hypot(w, h) * 0.78
+      for (let i = 0; i < streakCount; i++) {
+        const a = (i / streakCount) * Math.PI * 2 + 0.17
+        const phase = (journeyRush * 1.7 + i * 0.29) % 1
+        const r0 = minDim * (0.08 + phase * 0.55)
+        const r1 = Math.min(maxR, r0 + minDim * (0.14 + warpCurve * 0.34))
+        c.strokeStyle = i % 3 === 0 ? '#fff3cf' : '#ffbe73'
+        c.lineWidth = 1.1 + (1 - phase) * 1.3 * warpProgress
+        c.globalAlpha = warpProgress * Math.sin(phase * Math.PI) * 0.52
+        c.beginPath()
+        c.moveTo(sunX + Math.cos(a) * r0, vanishY + Math.sin(a) * r0)
+        c.lineTo(sunX + Math.cos(a) * r1, vanishY + Math.sin(a) * r1)
+        c.stroke()
+      }
+      c.restore()
+    }
+
+    // Sunset sailboat gliding on the GPU shimmering ocean
+    const boatProgress = ((0.44 + t * 0.0055) % 0.44) + 0.28
+    const baseBoatX = boatProgress * sceneW - offsetX + px * 0.35
+    const baseBoatY = horizonY + (h - horizonY) * 0.23 + py * 0.2
+    const boatPush = 1 + warpCurve * 0.65
+    const boatX = sunX + (baseBoatX - sunX) * boatPush
+    const boatY = vanishY + (baseBoatY - vanishY) * boatPush
+    const boatScale = Math.max(0.75, minDim / 520) * (1 + warpCurve * 0.55)
+    if (boatX > -120 && boatX < w + 120) {
+      drawSunsetSailboat(c, boatX, boatY, boatScale, t)
+    }
+
+    // Hot-air balloons drifting & rushing past during click warp
+    for (let i = 0; i < balloons.length; i++) {
+      const b = balloons[i]!
+      const baseBx = (((b.x + t * b.speedX * (0.75 + energy * 0.35)) % 1.24) - 0.12) * sceneW - offsetX + px * b.scale * 0.5
+      const baseBy = b.y * h + Math.sin(t * 0.65 + b.bobPhase) * 9 * b.scale + py * b.scale * 0.45
+      const push = 1 + warpCurve * 0.72 * b.scale
+      const bx = sunX + (baseBx - sunX) * push
+      const by = vanishY + (baseBy - vanishY) * push
+      if (bx < -120 || bx > w + 120) continue
+      const r = Math.max(11, minDim * 0.064 * b.scale * (1 + warpCurve * 0.48 * b.scale))
+      const burner = Math.min(1, Math.max(0, Math.sin(t * 1.1 + b.bobPhase * 2) - 0.35) / 0.65 + warpProgress * 0.55)
+      drawRealisticBalloon(c, bx, by, r, b.palette, burner)
+    }
+
+    // Silhouette gulls gliding across the twilight sky
+    c.save()
+    c.strokeStyle = 'rgba(42, 20, 36, 0.72)'
+    c.lineWidth = 1.4
+    for (let i = 0; i < 6; i++) {
+      const far = i >= 4
+      const u = (t * (far ? 0.014 : 0.024 + i * 0.004) + journeyRush * 0.35 + i * 0.19) % 1.2 - 0.1
+      const bx = u * sceneW - offsetX
+      const by = h * ((far ? 0.44 : 0.34) + (i % 4) * 0.038) + Math.sin(t * 1.8 + i) * (far ? 3 : 5)
+      const span = far ? 4 : 6
+      const flap = Math.sin(t * (5.2 + warpCurve * 8) + i * 1.7) * (far ? 2.2 : 3.5)
+      c.beginPath()
+      c.moveTo(bx - span, by + flap)
+      c.quadraticCurveTo(bx - span * 0.5, by - 3, bx, by)
+      c.quadraticCurveTo(bx + span * 0.5, by - 3, bx + span, by + flap)
+      c.stroke()
+    }
+    c.restore()
+    return
+  }
+
+  if (props.theme === 'history') {
+    // Interlocking golden clockwork time gears + time-sand vortex over the cosmic nebula shader
+    renderHistoryLive(c, w, h, t, offsetX)
+    return
+  }
+
+  if (props.theme === 'courage') {
+    const st = t * 0.48
+    // Twin soaring alpine eagles
+    c.save()
+    for (let e = 0; e < 2; e++) {
+      const far = e === 1
+      const ex = (((st * (far ? 0.032 : 0.045) + (far ? 0.62 : 0.18)) % 1.24) - 0.12) * sceneW - offsetX
+      const ey = h * (far ? 0.33 : 0.25) + Math.sin(st * (far ? 0.75 : 0.9) + e * 2) * (far ? 7 : 10)
+      const span = far ? 7 : 11.5
+      const wing = Math.sin(st * (far ? 3.8 : 3.2) + e * 1.6) * (far ? 2.6 : 4.2)
+      c.strokeStyle = far ? 'rgba(42, 16, 28, 0.62)' : 'rgba(28, 10, 20, 0.88)'
+      c.lineWidth = far ? 1.4 : 2.1
+      c.beginPath()
+      c.moveTo(ex - span, ey + wing)
+      c.quadraticCurveTo(ex - span * 0.45, ey - 4, ex, ey)
+      c.quadraticCurveTo(ex + span * 0.45, ey - 4, ex + span, ey + wing)
+      c.stroke()
+    }
+    c.restore()
+    // Interactive alpine wind & sunlit spindrift flow field
+    stepAndDrawFlowField(c, w, h, t, 'courage')
+  }
+}
+
 function drawFrame(now: number) {
   if (!ctx || width <= 0 || height <= 0) return
 
@@ -2048,6 +2951,13 @@ function drawFrame(now: number) {
 
   const gallery = isGalleryTheme(props.theme)
   const offsetX = gallery ? Math.max(0, (sceneW - width) * 0.5) : 0
+
+  if (gallery && glRenderer) {
+    glRenderer.render(t, energy, smoothPx, smoothPy, warpProgress)
+    ctx.clearRect(0, 0, width, height)
+    renderGalleryWebGLOverlay(ctx, width, height, t, offsetX)
+    return
+  }
 
   if (gallery && sceneCanvas && sceneW > 0 && sceneH > 0) {
     // Center-crop blit from pre-rendered panorama (0 rebuilds during hover expand!)
@@ -2117,9 +3027,10 @@ function stopLoop() {
 }
 
 function syncCanvasSize() {
+  const container = containerRef.value
   const canvas = canvasRef.value
-  if (!canvas) return
-  const rect = canvas.getBoundingClientRect()
+  if (!container || !canvas) return
+  const rect = container.getBoundingClientRect()
   const nextW = Math.max(1, Math.round(rect.width))
   const nextH = Math.max(1, Math.round(rect.height))
   const nextDpr = isMobileDevice() ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)
@@ -2129,24 +3040,31 @@ function syncCanvasSize() {
   dpr = nextDpr
   canvas.width = Math.round(width * dpr)
   canvas.height = Math.round(height * dpr)
+  glRenderer?.resize(width * dpr, height * dpr)
 
-  // Only rebuild the static offscreen panorama if height/dpr changed OR the panel grew wider than cached sceneW!
+  // Only rebuild the static offscreen panorama if WebGL isn't active OR for sceneW reference
   const desiredSceneW = isGalleryTheme(props.theme)
     ? Math.max(width, Math.round((window.innerWidth || 1280) * 0.65))
     : width
-  const needsSceneRebuild =
-    !sceneCanvas || sceneH !== height || desiredSceneW > sceneW || Math.abs(desiredSceneW - sceneW) > 320
 
-  if (needsSceneRebuild) {
+  if (glRenderer && isGalleryTheme(props.theme)) {
     sceneW = desiredSceneW
     sceneH = height
-    if (!sceneCanvas) {
-      sceneCanvas = document.createElement('canvas')
-      sceneCtx = sceneCanvas.getContext('2d')
+  } else {
+    const needsSceneRebuild =
+      !sceneCanvas || sceneH !== height || desiredSceneW > sceneW || Math.abs(desiredSceneW - sceneW) > 320
+
+    if (needsSceneRebuild) {
+      sceneW = desiredSceneW
+      sceneH = height
+      if (!sceneCanvas) {
+        sceneCanvas = document.createElement('canvas')
+        sceneCtx = sceneCanvas.getContext('2d')
+      }
+      sceneCanvas.width = Math.round(sceneW * dpr)
+      sceneCanvas.height = Math.round(sceneH * dpr)
+      buildStaticScene()
     }
-    sceneCanvas.width = Math.round(sceneW * dpr)
-    sceneCanvas.height = Math.round(sceneH * dpr)
-    buildStaticScene()
   }
 
   const now = performance.now()
@@ -2166,23 +3084,35 @@ watch(
   () => props.theme,
   () => {
     initSceneData()
-    buildStaticScene()
+    if (glRenderer && isGalleryTheme(props.theme)) {
+      glRenderer.setTheme(props.theme as GalleryShaderTheme)
+    } else {
+      buildStaticScene()
+    }
     drawFrame(performance.now())
   },
 )
 
 onMounted(() => {
+  const container = containerRef.value
   const canvas = canvasRef.value
-  if (!canvas) return
+  if (!container || !canvas) return
   ensureSprites()
-  ctx = canvas.getContext('2d', { alpha: false })
+
+  const gallery = isGalleryTheme(props.theme)
+  if (gallery && glCanvasRef.value) {
+    glRenderer = createGalleryWebGLRenderer(glCanvasRef.value, props.theme as GalleryShaderTheme)
+  }
+
+  // Use alpha:true when compositing 2D hero foreground over WebGL shader
+  ctx = canvas.getContext('2d', { alpha: Boolean(glRenderer) })
   startTime = performance.now()
   lastFrameTime = startTime
   initSceneData()
   syncCanvasSize()
 
   resizeObserver = new ResizeObserver(() => syncCanvasSize())
-  resizeObserver.observe(canvas)
+  resizeObserver.observe(container)
   document.addEventListener('visibilitychange', handleVisibilityChange)
   startLoop()
 })
@@ -2192,18 +3122,42 @@ onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   resizeObserver = null
   document.removeEventListener('visibilitychange', handleVisibilityChange)
+  glRenderer?.dispose()
+  glRenderer = null
   ctx = null
   sceneCtx = null
   sceneCanvas = null
+  rippleCtx = null
+  rippleCanvas = null
+  rippleImgData = null
+  rippleBuf1 = null
+  rippleBuf2 = null
+  flowNodes = []
 })
 </script>
 
 <template>
-  <canvas ref="canvasRef" class="theme-effect-canvas" aria-hidden="true" />
+  <div ref="containerRef" class="theme-effect-canvas" aria-hidden="true">
+    <canvas
+      v-if="isGalleryTheme(props.theme)"
+      ref="glCanvasRef"
+      class="theme-effect-canvas__layer"
+    />
+    <canvas ref="canvasRef" class="theme-effect-canvas__layer" />
+  </div>
 </template>
 
 <style scoped>
 .theme-effect-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.theme-effect-canvas__layer {
   position: absolute;
   inset: 0;
   display: block;
