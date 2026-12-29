@@ -4,7 +4,6 @@ import ThemeEffectCanvas, { type EffectTheme } from '@/components/ThemeEffectCan
 
 const props = defineProps<{
   index: number
-  number: string
   eyebrow: string
   title: string
   description: string
@@ -258,7 +257,6 @@ onBeforeUnmount(() => {
     </span>
     <span class="gallery-panel__overlay" aria-hidden="true" />
     <span class="gallery-panel__light" aria-hidden="true" />
-    <span class="gallery-panel__number" aria-hidden="true">{{ number }}</span>
 
     <span class="gallery-panel__content" aria-hidden="true">
       <span class="gallery-panel__eyebrow">{{ eyebrow }}</span>
@@ -385,25 +383,6 @@ onBeforeUnmount(() => {
   }
 }
 
-.gallery-panel__number {
-  position: absolute;
-  z-index: 2;
-  top: clamp(1.125rem, 2.08vw, 1.875rem);
-  right: clamp(1.125rem, 2.08vw, 1.875rem);
-  color: rgba(255, 255, 255, 0.2);
-  font-size: clamp(2.625rem, 4.86vw, 4.375rem);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 0.9;
-  letter-spacing: -0.04em;
-  pointer-events: none;
-  transition: color 0.35s ease;
-}
-
-.gallery-panel.is-open .gallery-panel__number {
-  color: rgba(255, 255, 255, 0.24);
-}
-
 .gallery-panel__content {
   position: absolute;
   z-index: 2;
@@ -503,12 +482,6 @@ onBeforeUnmount(() => {
     font-size: 0.9375rem;
     line-height: 1.6;
   }
-
-  .gallery-panel__number {
-    top: 1.125rem;
-    right: 1.25rem;
-    font-size: clamp(2.25rem, 7vw, 2.75rem);
-  }
 }
 
 @media (max-height: 520px) {
@@ -530,12 +503,6 @@ onBeforeUnmount(() => {
     max-width: 16.25rem;
     font-size: 0.875rem;
     line-height: 1.5;
-  }
-
-  .gallery-panel__number {
-    top: 1rem;
-    right: 1.125rem;
-    font-size: 2.25rem;
   }
 }
 
@@ -568,7 +535,6 @@ onBeforeUnmount(() => {
   .gallery-panel__stage,
   .gallery-panel__image,
   .gallery-panel__light,
-  .gallery-panel__number,
   .gallery-panel__eyebrow,
   .gallery-panel__title,
   .gallery-panel__description {

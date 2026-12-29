@@ -473,6 +473,13 @@ interface ConstellationNode {
   x: number
   y: number
   z: number
+  bx: number
+  by: number
+  bz: number
+  brainPathId: number // ordered 3D anatomical curve ID
+  brainOrder: number // sequential index along the anatomical curve
+  brainKind: 0 | 1 | 2 | 3 | 4 // 0: outline/rim, 1: cortical gyrus, 2: cerebellum, 3: brainstem, 4: commissural bridge
+  inIdleWeb: boolean // stable subset for idle constellation web (prevents Z-sort parity flicker)
   vx: number
   vy: number
   vz: number
@@ -640,27 +647,227 @@ function initSceneData() {
     })
   }
 
-  // 3D spherical constellation nodes for Technology (Neon Prism Polyhedron)
+  // 3D spherical constellation nodes for Technology (Neon Prism Polyhedron -> True 3D Holographic Human Brain on click)
   constellationNodes = []
-  const nodeCount = mobile ? 56 : 128
-  for (let i = 0; i < nodeCount; i++) {
-    const u = rng()
-    const v = rng()
-    const theta = u * Math.PI * 2
-    const phi = Math.acos(2 * v - 1)
-    const r = 0.26 + Math.pow(rng(), 0.72) * 0.74
-    constellationNodes.push({
-      x: r * Math.sin(phi) * Math.cos(theta),
-      y: r * Math.sin(phi) * Math.sin(theta),
-      z: r * Math.cos(phi),
-      vx: (rng() - 0.5) * 0.06,
-      vy: (rng() - 0.5) * 0.06,
-      vz: (rng() - 0.5) * 0.06,
-      colorIdx: Math.floor(rng() * 4),
-      isHub: i < 8,
-      size: i < 8 ? 3.2 : 1.2 + rng() * 1.85,
-      phase: rng() * Math.PI * 2,
+
+  // Helper: smooth Catmull-Rom interpolation along a 3D control polyline
+  function sampleCurve3D(pts: [number, number, number][], count: number): [number, number, number][] {
+    const out: [number, number, number][] = []
+    const segs = pts.length - 1
+    if (segs <= 0) return out
+    for (let i = 0; i < count; i++) {
+      const u = count === 1 ? 0 : (i / (count - 1)) * segs
+      const seg = Math.min(segs - 1, Math.floor(u))
+      const f = u - seg
+      const p0 = pts[Math.max(0, seg - 1)]!
+      const p1 = pts[seg]!
+      const p2 = pts[Math.min(segs, seg + 1)]!
+      const p3 = pts[Math.min(segs, seg + 2)]!
+      const f2 = f * f
+      const f3 = f2 * f
+      const interp = (idx: 0 | 1 | 2) =>
+        0.5 *
+        (2 * p1[idx] +
+          (-p0[idx] + p2[idx]) * f +
+          (2 * p0[idx] - 5 * p1[idx] + 4 * p2[idx] - p3[idx]) * f2 +
+          (-p0[idx] + 3 * p1[idx] - 3 * p2[idx] + p3[idx]) * f3)
+      out.push([interp(0), interp(1), interp(2)])
+    }
+    return out
+  }
+
+  // Lift a 2D lateral cerebrum coordinate (x, y) onto the curved 3D surface of Left (-1) or Right (+1) hemisphere
+  function liftHemisphere(x: number, y: number, side: -1 | 1, depthScale = 1): [number, number, number] {
+    const radial = Math.min(1, Math.hypot(x / 0.89, (y + 0.14) / 0.62))
+    const dome = Math.sqrt(Math.max(0.03, 1 - radial * radial * 0.86))
+    const z = side * (0.08 + dome * 0.48 * depthScale)
+    return [x, y, z]
+  }
+
+  // Lift a 2D cerebellar coordinate onto Left/Right 3D cerebellar hemisphere
+  function liftCerebellum(x: number, y: number, side: -1 | 1, depthScale = 1): [number, number, number] {
+    const radial = Math.min(1, Math.hypot((x - 0.50) / 0.25, (y - 0.45) / 0.19))
+    const dome = Math.sqrt(Math.max(0.05, 1 - radial * radial * 0.82))
+    const z = side * (0.06 + dome * 0.30 * depthScale)
+    return [x, y, z]
+  }
+
+  const curves3D: { kind: 0 | 1 | 2 | 3 | 4; samples: number; pts: [number, number, number][] }[] = []
+
+  // Lateral 2D templates mirrored onto BOTH Left & Right 3D hemispheres
+  const outerSilhouette2D: [number, number][] = [
+    [-0.46, 0.24],
+    [-0.72, 0.16],
+    [-0.87, -0.02],
+    [-0.86, -0.26],
+    [-0.72, -0.49],
+    [-0.46, -0.66],
+    [-0.12, -0.73],
+    [0.24, -0.70],
+    [0.56, -0.57],
+    [0.79, -0.35],
+    [0.88, -0.08],
+    [0.82, 0.15],
+    [0.64, 0.25],
+    [0.40, 0.27],
+    [0.22, 0.34],
+    [-0.02, 0.37],
+    [-0.26, 0.34],
+    [-0.46, 0.24],
+  ]
+
+  // Paramedian dorsal ridge framing the 3D longitudinal fissure between hemispheres
+  const medialArch2D: [number, number][] = [
+    [-0.76, -0.10],
+    [-0.64, -0.42],
+    [-0.36, -0.64],
+    [0.02, -0.72],
+    [0.42, -0.63],
+    [0.72, -0.38],
+    [0.80, -0.04],
+  ]
+
+  const gyriTemplates2D: [number, number][][] = [
+    // Sylvian fissure (lateral sulcus)
+    [[-0.44, 0.21], [-0.24, 0.12], [0.02, 0.05], [0.26, -0.02], [0.45, -0.12]],
+    // Frontal upper winding gyrus
+    [[-0.76, -0.10], [-0.61, -0.15], [-0.55, -0.30], [-0.66, -0.40], [-0.50, -0.50], [-0.32, -0.46], [-0.26, -0.59]],
+    // Frontal lower winding gyrus
+    [[-0.66, 0.07], [-0.48, 0.03], [-0.39, -0.11], [-0.23, -0.08], [-0.20, -0.25], [-0.38, -0.32]],
+    // Central sulcus
+    [[-0.08, -0.68], [-0.14, -0.49], [-0.01, -0.34], [-0.10, -0.17], [0.05, -0.05]],
+    // Parietal gyrus
+    [[0.16, -0.65], [0.08, -0.46], [0.23, -0.33], [0.15, -0.15], [0.33, -0.10]],
+    // Occipital winding gyrus
+    [[0.48, -0.54], [0.38, -0.38], [0.58, -0.28], [0.48, -0.11], [0.71, -0.08], [0.64, 0.10], [0.46, 0.11]],
+    // Temporal lobe gyrus
+    [[-0.32, 0.25], [-0.10, 0.22], [0.12, 0.16], [0.32, 0.12], [0.44, 0.05]],
+  ]
+
+  const cerebellumOuter2D: [number, number][] = [
+    [0.32, 0.31], [0.54, 0.29], [0.72, 0.37], [0.70, 0.51], [0.54, 0.60], [0.35, 0.56], [0.26, 0.44], [0.32, 0.31],
+  ]
+  const cerebellumFolia2D: [number, number][][] = [
+    [[0.33, 0.39], [0.51, 0.38], [0.66, 0.41]],
+    [[0.33, 0.49], [0.51, 0.48], [0.65, 0.50]],
+  ]
+
+  for (const side of [-1, 1] as const) {
+    // Outer silhouette curving laterally in 3D
+    curves3D.push({
+      kind: 0,
+      samples: mobile ? 16 : 28,
+      pts: outerSilhouette2D.map(([x, y]) => liftHemisphere(x, y, side, 0.72)),
     })
+    // Inner longitudinal fissure arch (tight to midline z = ±0.09)
+    curves3D.push({
+      kind: 0,
+      samples: mobile ? 9 : 16,
+      pts: medialArch2D.map(([x, y]) => [x, y, side * 0.095]),
+    })
+    // Full 3D convex lateral cortical gyri folds
+    for (const gyrus of gyriTemplates2D) {
+      curves3D.push({
+        kind: 1,
+        samples: mobile ? 5 : 9,
+        pts: gyrus.map(([x, y]) => liftHemisphere(x, y, side, 1.0)),
+      })
+    }
+    // Bilateral 3D cerebellum + folia
+    curves3D.push({
+      kind: 2,
+      samples: mobile ? 7 : 12,
+      pts: cerebellumOuter2D.map(([x, y]) => liftCerebellum(x, y, side, 0.85)),
+    })
+    for (const folia of cerebellumFolia2D) {
+      curves3D.push({
+        kind: 2,
+        samples: mobile ? 3 : 5,
+        pts: folia.map(([x, y]) => liftCerebellum(x, y, side, 1.05)),
+      })
+    }
+  }
+
+  // 3D Cylindrical Brainstem (4 meridian tracts around tapered pons -> medulla)
+  for (let m = 0; m < 4; m++) {
+    const ang = (m / 4) * Math.PI * 2 + 0.35
+    const ca = Math.cos(ang)
+    const sa = Math.sin(ang)
+    curves3D.push({
+      kind: 3,
+      samples: mobile ? 4 : 6,
+      pts: [
+        [0.14 + ca * 0.13, 0.35, sa * 0.13],
+        [0.12 + ca * 0.14, 0.48, sa * 0.14],
+        [0.17 + ca * 0.10, 0.65, sa * 0.10],
+        [0.21 + ca * 0.07, 0.85, sa * 0.07],
+      ],
+    })
+  }
+
+  // 3D Inter-hemispheric Corpus Callosum neural bridges arching across the longitudinal fissure
+  const bridgeSpecs: [number, number][] = [
+    [-0.36, -0.22],
+    [-0.02, -0.34],
+    [0.34, -0.24],
+  ]
+  for (const [bx0, by0] of bridgeSpecs) {
+    curves3D.push({
+      kind: 4,
+      samples: mobile ? 4 : 6,
+      pts: [
+        [bx0, by0 + 0.05, -0.30],
+        [bx0, by0 - 0.02, -0.12],
+        [bx0, by0 - 0.04, 0.0],
+        [bx0, by0 - 0.02, 0.12],
+        [bx0, by0 + 0.05, 0.30],
+      ],
+    })
+  }
+
+  let globalIdx = 0
+  for (let pathId = 0; pathId < curves3D.length; pathId++) {
+    const curve = curves3D[pathId]!
+    const sampled = sampleCurve3D(curve.pts, curve.samples)
+    for (let order = 0; order < sampled.length; order++) {
+      const [bx, by, bz] = sampled[order]!
+      const u = rng()
+      const v = rng()
+      const theta = u * Math.PI * 2
+      const phi = Math.acos(2 * v - 1)
+      const r = 0.26 + Math.pow(rng(), 0.72) * 0.74
+      const colorIdx =
+        curve.kind === 0
+          ? 2 // holographic cyan contour
+          : curve.kind === 2
+            ? 3 // violet cerebellum
+            : curve.kind === 3
+              ? 0 // electric blue brainstem
+              : curve.kind === 4
+                ? 1 // magenta-pink corpus callosum bridges
+                : Math.floor(rng() * 4)
+
+      constellationNodes.push({
+        x: r * Math.sin(phi) * Math.cos(theta),
+        y: r * Math.sin(phi) * Math.sin(theta),
+        z: r * Math.cos(phi),
+        bx,
+        by,
+        bz,
+        brainPathId: pathId,
+        brainOrder: order,
+        brainKind: curve.kind,
+        inIdleWeb: globalIdx % 2 === 0,
+        vx: (rng() - 0.5) * 0.06,
+        vy: (rng() - 0.5) * 0.06,
+        vz: (rng() - 0.5) * 0.06,
+        colorIdx,
+        isHub: globalIdx < 8,
+        size: curve.kind === 0 ? 1.4 : globalIdx < 8 ? 2.9 : 1.05 + rng() * 1.35,
+        phase: rng() * Math.PI * 2,
+      })
+      globalIdx++
+    }
   }
 }
 
@@ -1474,6 +1681,7 @@ function drawParticleManipulatorArm(
   t: number,
   glow: number,
   isPink: boolean,
+  isCamera = false,
 ) {
   // Exact 2-bone Inverse Kinematics so the robotic arm tracks the particle surface smoothly
   const dx = targetX - baseX
@@ -1592,62 +1800,85 @@ function drawParticleManipulatorArm(
     c.fill()
     c.stroke()
 
-    // Specular metallic top highlight ridge
-    c.strokeStyle = 'rgba(224, 247, 255, 0.45)'
-    c.lineWidth = 0.8
+    // Specular neon-cybernetic edge highlight ridges (top & bottom)
+    c.globalCompositeOperation = 'lighter'
+    c.strokeStyle = accentSoft
+    c.lineWidth = 1.15
+    c.globalAlpha = 0.65 * glow
     c.beginPath()
-    c.moveTo(chamfer + 2, -w0 * 0.46)
-    c.lineTo(len - chamfer - 2, -w1 * 0.46)
+    c.moveTo(chamfer + 1, -w0 * 0.48)
+    c.lineTo(len - chamfer - 1, -w1 * 0.48)
+    c.moveTo(chamfer + 1, w0 * 0.48)
+    c.lineTo(len - chamfer - 1, w1 * 0.48)
     c.stroke()
 
-    // 4. Machined weight-reduction truss slots & armor panel seams
+    // 4. Recessed illuminated core slots with animated sci-fi energy chevrons (>>>)
     const slotCount = isUpper ? 3 : 2
     for (let s = 0; s < slotCount; s++) {
       const u0 = 0.2 + s * (0.56 / slotCount)
       const u1 = u0 + (0.36 / slotCount)
       const sx0 = len * u0
       const sx1 = len * u1
-      const sw = (w0 + (w1 - w0) * ((u0 + u1) * 0.5)) * 0.24
-      c.fillStyle = 'rgba(3, 7, 18, 0.85)'
-      c.strokeStyle = 'rgba(125, 211, 252, 0.28)'
-      c.lineWidth = 0.7
+      const sw = (w0 + (w1 - w0) * ((u0 + u1) * 0.5)) * 0.28
+      c.globalCompositeOperation = 'source-over'
+      c.fillStyle = 'rgba(2, 8, 22, 0.9)'
+      c.strokeStyle = accentSoft
+      c.lineWidth = 0.8
       c.beginPath()
       c.rect(sx0, -sw * 0.5, sx1 - sx0, sw)
       c.fill()
       c.stroke()
+
+      // Pulsing energy chevron inside each slot flowing toward the end-effector
+      c.globalCompositeOperation = 'lighter'
+      const chevPulse = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * 4.5 - s * 1.4), 2)
+      const cxSlot = (sx0 + sx1) * 0.5
+      const chSize = Math.min(3.4 * scale, sw * 0.45)
+      c.strokeStyle = accentHex
+      c.lineWidth = 1.1
+      c.globalAlpha = chevPulse * 0.85 * glow
+      c.beginPath()
+      c.moveTo(cxSlot - chSize, -chSize * 0.85)
+      c.lineTo(cxSlot + chSize * 0.6, 0)
+      c.lineTo(cxSlot - chSize, chSize * 0.85)
+      c.stroke()
     }
 
-    // Panel seam lines & micro-rivets near both ends
-    c.strokeStyle = 'rgba(186, 230, 253, 0.32)'
-    c.lineWidth = 0.75
-    for (const seamU of [0.16, 0.84]) {
+    // Panel seam lines & glowing micro-status nodes near both ends
+    c.globalCompositeOperation = 'source-over'
+    c.strokeStyle = 'rgba(186, 230, 253, 0.38)'
+    c.lineWidth = 0.8
+    for (const seamU of [0.15, 0.85]) {
       const sx = len * seamU
       const sw = (w0 + (w1 - w0) * seamU) * 0.44
       c.beginPath()
       c.moveTo(sx, -sw)
       c.lineTo(sx, sw)
       c.stroke()
-      c.fillStyle = 'rgba(186, 230, 253, 0.65)'
+      c.globalCompositeOperation = 'lighter'
+      c.fillStyle = accentHex
+      c.globalAlpha = 0.72 * glow
       c.beginPath()
-      c.arc(sx + (seamU < 0.5 ? -3 * scale : 3 * scale), -sw * 0.62, 0.9 * scale, 0, Math.PI * 2)
-      c.arc(sx + (seamU < 0.5 ? -3 * scale : 3 * scale), sw * 0.62, 0.9 * scale, 0, Math.PI * 2)
+      c.arc(sx + (seamU < 0.5 ? -3 * scale : 3 * scale), -sw * 0.62, 1.0 * scale, 0, Math.PI * 2)
+      c.arc(sx + (seamU < 0.5 ? -3 * scale : 3 * scale), sw * 0.62, 1.0 * scale, 0, Math.PI * 2)
       c.fill()
+      c.globalCompositeOperation = 'source-over'
     }
 
-    // 5. Glowing fiber-optic telemetry bus + dual high-speed data packets
+    // 5. High-intensity plasma fiber-optic bus + triple high-speed data packets
     c.globalCompositeOperation = 'lighter'
-    c.strokeStyle = accentSoft
-    c.lineWidth = 1.2
-    c.globalAlpha = 0.58 * glow
+    c.strokeStyle = accentHex
+    c.lineWidth = 1.35
+    c.globalAlpha = 0.68 * glow
     c.beginPath()
-    c.moveTo(len * 0.14, 0)
-    c.lineTo(len * 0.86, 0)
+    c.moveTo(len * 0.12, 0)
+    c.lineTo(len * 0.88, 0)
     c.stroke()
 
-    for (let pkt = 0; pkt < 2; pkt++) {
-      const pulseU = (t * (isUpper ? 0.85 : 1.15) + pkt * 0.5 + (isPink ? 0.25 : 0)) % 1
-      const px = len * (0.14 + pulseU * 0.72)
-      stampGlow(c, accentSprite, px, 0, 4.2 * scale, 0.78 * glow)
+    for (let pkt = 0; pkt < 3; pkt++) {
+      const pulseU = (t * (isUpper ? 0.95 : 1.25) + pkt * 0.333 + (isPink ? 0.2 : 0)) % 1
+      const px = len * (0.12 + pulseU * 0.76)
+      stampGlow(c, accentSprite, px, 0, 4.8 * scale, 0.85 * glow)
     }
 
     c.restore()
@@ -1691,11 +1922,24 @@ function drawParticleManipulatorArm(
     c.fill()
     c.stroke()
 
-    // Counter-rotating encoder LED arcs inside joint
+    // Counter-rotating holographic HUD servo halo outside the joint
     c.globalCompositeOperation = 'lighter'
+    c.strokeStyle = accentSoft
+    c.lineWidth = 0.95
+    c.globalAlpha = 0.58 * glow
+    const outerRot = -t * 1.15 * bendSign
+    const haloR = jr * (isBase ? 1.52 : 1.42)
+    for (let seg = 0; seg < 3; seg++) {
+      const a0 = outerRot + seg * ((Math.PI * 2) / 3)
+      c.beginPath()
+      c.arc(0, 0, haloR, a0, a0 + 1.15)
+      c.stroke()
+    }
+
+    // Counter-rotating encoder LED arcs inside joint
     c.strokeStyle = accentHex
-    c.lineWidth = 1.15
-    c.globalAlpha = 0.8 * glow
+    c.lineWidth = 1.25
+    c.globalAlpha = 0.88 * glow
     const rotA = t * 1.85 * bendSign
     c.beginPath()
     c.arc(0, 0, jr * 0.48, rotA, rotA + Math.PI * 0.85)
@@ -1704,15 +1948,14 @@ function drawParticleManipulatorArm(
     c.arc(0, 0, jr * 0.48, rotA + Math.PI, rotA + Math.PI * 1.85)
     c.stroke()
 
-    // Metallic center bearing cap + soft core glow
-    c.globalCompositeOperation = 'source-over'
-    c.fillStyle = '#cbd5e1'
+    // Glowing plasma energy core lens at center of joint
+    c.fillStyle = '#e0faff'
+    c.globalAlpha = 0.9 * glow
     c.beginPath()
-    c.arc(0, 0, jr * 0.2, 0, Math.PI * 2)
+    c.arc(0, 0, jr * 0.22, 0, Math.PI * 2)
     c.fill()
 
-    c.globalCompositeOperation = 'lighter'
-    stampGlow(c, accentSprite, 0, 0, jr * 1.85, 0.38 * glow)
+    stampGlow(c, accentSprite, 0, 0, jr * 2.15, 0.48 * glow)
     c.restore()
   }
 
@@ -1722,7 +1965,7 @@ function drawParticleManipulatorArm(
   drawLink(baseX, baseY, elbowX, elbowY, 13.5 * scale, 9.6 * scale, true)
   drawLink(elbowX, elbowY, wristX, wristY, 9.2 * scale, 6.2 * scale, false)
 
-  // Precision 3-stage wrist gimbal + double-jointed caliper pincers + optical emitter
+  // Precision 3-stage wrist gimbal + either Optical Camera Head OR Double-Jointed Pincers
   const aimAngle = Math.atan2(coreY - wristY, coreX - wristX)
   const clawLen = 19 * scale
   const grip = 0.32 + 0.08 * Math.sin(t * 2.2 + bendSign)
@@ -1731,130 +1974,263 @@ function drawParticleManipulatorArm(
   c.translate(wristX, wristY)
   c.rotate(aimAngle)
 
-  // Wrist rotating collar & laser emitter barrel
-  c.globalCompositeOperation = 'source-over'
-  c.fillStyle = '#0e1b38'
-  c.strokeStyle = 'rgba(148, 216, 255, 0.65)'
-  c.lineWidth = 1.05
-  c.beginPath()
-  c.rect(2 * scale, -4.4 * scale, 6.5 * scale, 8.8 * scale)
-  c.fill()
-  c.stroke()
-
-  // Central micro optical lens barrel
-  c.fillStyle = '#061024'
-  c.strokeStyle = accentHex
-  c.lineWidth = 1.0
-  c.beginPath()
-  c.rect(8.5 * scale, -2.2 * scale, 5.5 * scale, 4.4 * scale)
-  c.fill()
-  c.stroke()
-
-  // Double-jointed precision mechanical fingers (upper & lower)
-  for (const s of [-1, 1]) {
-    const k1x = 7.5 * scale
-    const k1y = s * 3.8 * scale
-    const k2x = clawLen * 0.62
-    const k2y = s * (8.2 + grip * 5.8) * scale
-    const tipX = clawLen * 1.08
-    const tipY = s * (3.2 + grip * 2.2) * scale
-
-    // Armored finger segments
-    c.globalCompositeOperation = 'source-over'
-    c.strokeStyle = '#1e335c'
-    c.lineWidth = 3.0 * scale
-    c.lineCap = 'round'
-    c.lineJoin = 'round'
-    c.beginPath()
-    c.moveTo(k1x, k1y)
-    c.lineTo(k2x, k2y)
-    c.lineTo(tipX, tipY)
-    c.stroke()
-
-    // Crisp metallic edge highlight on fingers
-    c.globalCompositeOperation = 'lighter'
-    c.strokeStyle = '#bae6fd'
-    c.lineWidth = 1.15 * scale
-    c.globalAlpha = 0.82 * glow
-    c.beginPath()
-    c.moveTo(k1x, k1y)
-    c.lineTo(k2x, k2y)
-    c.lineTo(tipX, tipY)
-    c.stroke()
-
-    // Glowing knuckle joint & electrode claw tip
-    stampGlow(c, accentSprite, k2x, k2y, 3.8 * scale, 0.65 * glow)
-    stampGlow(c, spWhite, tipX, tipY, 3.2 * scale, 0.78 * glow)
-  }
-
-  // Focused containment / manipulation energy beam hitting the particle sphere
-  c.globalCompositeOperation = 'lighter'
   const distCore = Math.hypot(coreX - wristX, coreY - wristY)
-  const beamStart = 13.5 * scale
-  const contactDist = Math.max(clawLen + 10, distCore * 0.54)
 
-  // Volumetric outer tractor cone
-  const coneGrad = c.createLinearGradient(beamStart, 0, contactDist, 0)
-  coneGrad.addColorStop(0, isPink ? 'rgba(236, 72, 153, 0.28)' : 'rgba(34, 211, 238, 0.28)')
-  coneGrad.addColorStop(0.7, isPink ? 'rgba(168, 85, 247, 0.12)' : 'rgba(59, 130, 246, 0.12)')
-  coneGrad.addColorStop(1, 'rgba(34, 211, 238, 0)')
-  c.fillStyle = coneGrad
-  c.globalAlpha = (0.6 + 0.25 * Math.sin(t * 4.2 + bendSign)) * glow
-  c.beginPath()
-  c.moveTo(beamStart, -1.6 * scale)
-  c.lineTo(contactDist, -8.5 * scale)
-  c.lineTo(contactDist, 8.5 * scale)
-  c.lineTo(beamStart, 1.6 * scale)
-  c.closePath()
-  c.fill()
+  if (isCamera) {
+    // High-Tech Optical Camera Gimbal Housing (2x enlarged for crisp visibility) + Telephoto Lens + Scan Frustum
+    const cs = scale * 2.0
+    c.globalCompositeOperation = 'source-over'
+    // Gimbal yoke bracket
+    c.fillStyle = '#0c1833'
+    c.strokeStyle = 'rgba(148, 216, 255, 0.72)'
+    c.lineWidth = 1.25
+    c.beginPath()
+    c.moveTo(1 * cs, -6.5 * cs)
+    c.lineTo(14 * cs, -7.8 * cs)
+    c.lineTo(16.5 * cs, -5.2 * cs)
+    c.lineTo(16.5 * cs, 5.2 * cs)
+    c.lineTo(14 * cs, 7.8 * cs)
+    c.lineTo(1 * cs, 6.5 * cs)
+    c.closePath()
+    c.fill()
+    c.stroke()
 
-  // Crisp inner laser core filament
-  const beamGrad = c.createLinearGradient(beamStart, 0, contactDist, 0)
-  beamGrad.addColorStop(0, '#ffffff')
-  beamGrad.addColorStop(0.25, isPink ? 'rgba(244, 114, 182, 0.9)' : 'rgba(56, 232, 255, 0.92)')
-  beamGrad.addColorStop(1, 'rgba(34, 211, 238, 0.12)')
-  c.strokeStyle = beamGrad
-  c.lineWidth = 1.45
-  c.globalAlpha = (0.65 + 0.25 * Math.sin(t * 5.6 + bendSign)) * glow
-  c.beginPath()
-  c.moveTo(beamStart, 0)
-  c.lineTo(contactDist, 0)
-  c.stroke()
+    // Top optical rangefinder / LiDAR module on camera chassis
+    c.fillStyle = '#152850'
+    c.beginPath()
+    c.rect(4 * cs, -10.2 * cs, 8.5 * cs, 2.8 * cs)
+    c.fill()
+    c.stroke()
 
-  // Traveling focus-calibration rings sliding along the energy beam
-  for (let r = 0; r < 2; r++) {
-    const ru = (t * 0.95 + r * 0.5) % 1
-    const rx = beamStart + ru * (contactDist - beamStart)
-    const rH = (2.2 + ru * 4.5) * scale
+    // Blinking crimson REC status LED
+    const recBlink = 0.45 + 0.55 * Math.sin(t * 3.8)
+    c.globalCompositeOperation = 'lighter'
+    c.fillStyle = `rgba(251, 113, 133, ${recBlink})`
+    c.beginPath()
+    c.arc(6.5 * cs, -4.4 * cs, 1.35 * cs, 0, Math.PI * 2)
+    c.fill()
+    stampGlow(c, spCrimson, 6.5 * cs, -4.4 * cs, 4.2 * cs, recBlink * 0.75)
+
+    // Stepped telescopic lens barrel
+    c.globalCompositeOperation = 'source-over'
+    c.fillStyle = '#091329'
+    c.strokeStyle = 'rgba(186, 230, 253, 0.76)'
+    c.lineWidth = 1.2
+    c.beginPath()
+    c.rect(16.5 * cs, -5.2 * cs, 5.2 * cs, 10.4 * cs)
+    c.fill()
+    c.stroke()
+
+    // Front focus ring with glowing cyan/violet optical rim
+    c.fillStyle = '#040a18'
     c.strokeStyle = accentHex
-    c.lineWidth = 0.85
-    c.globalAlpha = Math.sin(ru * Math.PI) * 0.65 * glow
+    c.lineWidth = 1.45
     c.beginPath()
-    c.ellipse(rx, 0, 1.4 * scale, rH, 0, 0, Math.PI * 2)
+    c.rect(21.7 * cs, -6.0 * cs, 3.6 * cs, 12.0 * cs)
+    c.fill()
     c.stroke()
-  }
 
-  // Precision holographic target-lock reticle at beam contact point
-  c.save()
-  c.translate(contactDist, 0)
-  c.rotate(t * 1.4 * bendSign)
-  c.strokeStyle = accentHex
-  c.lineWidth = 0.95
-  c.globalAlpha = 0.72 * glow
-  const retR = 6.2 * scale
-  for (let q = 0; q < 4; q++) {
-    const qa = q * Math.PI * 0.5
+    // Recessed anti-reflective curved objective glass lens
+    c.globalCompositeOperation = 'lighter'
+    const lensGrad = c.createLinearGradient(25.3 * cs, -5 * cs, 25.3 * cs, 5 * cs)
+    lensGrad.addColorStop(0, 'rgba(165, 243, 252, 0.92)')
+    lensGrad.addColorStop(0.5, 'rgba(56, 189, 248, 0.58)')
+    lensGrad.addColorStop(1, 'rgba(236, 72, 153, 0.8)')
+    c.fillStyle = lensGrad
     c.beginPath()
-    c.arc(0, 0, retR, qa + 0.24, qa + Math.PI * 0.5 - 0.24)
-    c.stroke()
+    c.ellipse(25.3 * cs, 0, 1.8 * cs, 5.0 * cs, 0, 0, Math.PI * 2)
+    c.fill()
+    stampGlow(c, accentSprite, 25.3 * cs, 0, 7.2 * cs, 0.68 * glow)
+
+    // Wide volumetric optical scan frustum / field-of-view cone illuminating the particle sphere
+    const lensFront = 26 * cs
+    const scanDist = Math.max(lensFront + 28, distCore * 0.68)
+    const halfSpread = 24 * scale
+    const fovGrad = c.createLinearGradient(lensFront, 0, scanDist, 0)
+    fovGrad.addColorStop(0, 'rgba(56, 232, 255, 0.34)')
+    fovGrad.addColorStop(0.55, 'rgba(168, 85, 247, 0.14)')
+    fovGrad.addColorStop(1, 'rgba(56, 189, 248, 0)')
+    c.fillStyle = fovGrad
+    c.globalAlpha = (0.58 + 0.18 * Math.sin(t * 2.4)) * glow
     c.beginPath()
-    c.moveTo(Math.cos(qa) * (retR - 2.2 * scale), Math.sin(qa) * (retR - 2.2 * scale))
-    c.lineTo(Math.cos(qa) * (retR + 2.4 * scale), Math.sin(qa) * (retR + 2.4 * scale))
+    c.moveTo(lensFront, -4.6 * cs)
+    c.lineTo(scanDist, -halfSpread)
+    c.lineTo(scanDist, halfSpread)
+    c.lineTo(lensFront, 4.6 * cs)
+    c.closePath()
+    c.fill()
+
+    // Crisp outer FOV boundary rays
+    c.strokeStyle = 'rgba(125, 249, 255, 0.45)'
+    c.lineWidth = 0.95
+    c.beginPath()
+    c.moveTo(lensFront, -4.6 * cs)
+    c.lineTo(scanDist, -halfSpread)
+    c.moveTo(lensFront, 4.6 * cs)
+    c.lineTo(scanDist, halfSpread)
     c.stroke()
+
+    // Sweeping horizontal optical laser scan line oscillating inside the camera frustum
+    const sweepY = Math.sin(t * 2.2) * (halfSpread * 0.72)
+    c.strokeStyle = '#f472b6'
+    c.lineWidth = 1.25
+    c.globalAlpha = 0.72 * glow
+    c.beginPath()
+    c.moveTo(lensFront, 0)
+    c.lineTo(scanDist * 0.92, sweepY)
+    c.stroke()
+    stampGlow(c, spPink, scanDist * 0.92, sweepY, 6.5 * scale, 0.75 * glow)
+
+    // Subtle autofocus bracket arc + holographic HUD targeting ring on lens front
+    c.strokeStyle = 'rgba(165, 243, 252, 0.65)'
+    c.lineWidth = 1.05
+    c.beginPath()
+    c.arc(scanDist * 0.84, 0, 11 * scale, -0.5, 0.5)
+    c.stroke()
+    c.strokeStyle = accentSoft
+    c.lineWidth = 0.9
+    c.beginPath()
+    c.ellipse(lensFront + 4 * scale, 0, 2.5 * scale, 7.8 * cs * 0.65, 0, 0, Math.PI * 2)
+    c.stroke()
+  } else {
+    // Wrist rotating collar & laser emitter barrel
+    c.globalCompositeOperation = 'source-over'
+    c.fillStyle = '#0e1b38'
+    c.strokeStyle = 'rgba(148, 216, 255, 0.65)'
+    c.lineWidth = 1.05
+    c.beginPath()
+    c.rect(2 * scale, -4.4 * scale, 6.5 * scale, 8.8 * scale)
+    c.fill()
+    c.stroke()
+
+    // Central micro optical lens barrel
+    c.fillStyle = '#061024'
+    c.strokeStyle = accentHex
+    c.lineWidth = 1.0
+    c.beginPath()
+    c.rect(8.5 * scale, -2.2 * scale, 5.5 * scale, 4.4 * scale)
+    c.fill()
+    c.stroke()
+
+    // Double-jointed precision mechanical fingers (upper & lower)
+    for (const s of [-1, 1]) {
+      const k1x = 7.5 * scale
+      const k1y = s * 3.8 * scale
+      const k2x = clawLen * 0.62
+      const k2y = s * (8.2 + grip * 5.8) * scale
+      const tipX = clawLen * 1.08
+      const tipY = s * (3.2 + grip * 2.2) * scale
+
+      // Armored finger segments
+      c.globalCompositeOperation = 'source-over'
+      c.strokeStyle = '#1e335c'
+      c.lineWidth = 3.0 * scale
+      c.lineCap = 'round'
+      c.lineJoin = 'round'
+      c.beginPath()
+      c.moveTo(k1x, k1y)
+      c.lineTo(k2x, k2y)
+      c.lineTo(tipX, tipY)
+      c.stroke()
+
+      // Crisp metallic edge highlight on fingers
+      c.globalCompositeOperation = 'lighter'
+      c.strokeStyle = '#bae6fd'
+      c.lineWidth = 1.15 * scale
+      c.globalAlpha = 0.82 * glow
+      c.beginPath()
+      c.moveTo(k1x, k1y)
+      c.lineTo(k2x, k2y)
+      c.lineTo(tipX, tipY)
+      c.stroke()
+
+      // Glowing knuckle joint & electrode claw tip
+      stampGlow(c, accentSprite, k2x, k2y, 4.2 * scale, 0.72 * glow)
+      stampGlow(c, spWhite, tipX, tipY, 3.6 * scale, 0.85 * glow)
+    }
+
+    // Crackling miniature electric plasma arc bridging the twin claw electrode tips
+    const tipXArc = clawLen * 1.08
+    const tipYArc = (3.2 + grip * 2.2) * scale
+    const arcJitter = Math.sin(t * 28.0 + bendSign * 4.0) * 2.8 * scale
+    c.globalCompositeOperation = 'lighter'
+    c.strokeStyle = '#e0faff'
+    c.lineWidth = 1.1
+    c.globalAlpha = (0.55 + 0.4 * Math.sin(t * 19.0 + bendSign)) * glow
+    c.beginPath()
+    c.moveTo(tipXArc, -tipYArc)
+    c.lineTo(tipXArc + 2.2 * scale + arcJitter * 0.4, 0)
+    c.lineTo(tipXArc, tipYArc)
+    c.stroke()
+
+    // Focused containment / manipulation energy beam hitting the particle sphere
+    c.globalCompositeOperation = 'lighter'
+    const beamStart = 13.5 * scale
+    const contactDist = Math.max(clawLen + 10, distCore * 0.54)
+
+    // Volumetric outer tractor cone
+    const coneGrad = c.createLinearGradient(beamStart, 0, contactDist, 0)
+    coneGrad.addColorStop(0, isPink ? 'rgba(236, 72, 153, 0.28)' : 'rgba(34, 211, 238, 0.28)')
+    coneGrad.addColorStop(0.7, isPink ? 'rgba(168, 85, 247, 0.12)' : 'rgba(59, 130, 246, 0.12)')
+    coneGrad.addColorStop(1, 'rgba(34, 211, 238, 0)')
+    c.fillStyle = coneGrad
+    c.globalAlpha = (0.6 + 0.25 * Math.sin(t * 4.2 + bendSign)) * glow
+    c.beginPath()
+    c.moveTo(beamStart, -1.6 * scale)
+    c.lineTo(contactDist, -8.5 * scale)
+    c.lineTo(contactDist, 8.5 * scale)
+    c.lineTo(beamStart, 1.6 * scale)
+    c.closePath()
+    c.fill()
+
+    // Crisp inner laser core filament
+    const beamGrad = c.createLinearGradient(beamStart, 0, contactDist, 0)
+    beamGrad.addColorStop(0, '#ffffff')
+    beamGrad.addColorStop(0.25, isPink ? 'rgba(244, 114, 182, 0.9)' : 'rgba(56, 232, 255, 0.92)')
+    beamGrad.addColorStop(1, 'rgba(34, 211, 238, 0.12)')
+    c.strokeStyle = beamGrad
+    c.lineWidth = 1.45
+    c.globalAlpha = (0.65 + 0.25 * Math.sin(t * 5.6 + bendSign)) * glow
+    c.beginPath()
+    c.moveTo(beamStart, 0)
+    c.lineTo(contactDist, 0)
+    c.stroke()
+
+    // Traveling focus-calibration rings sliding along the energy beam
+    for (let r = 0; r < 2; r++) {
+      const ru = (t * 0.95 + r * 0.5) % 1
+      const rx = beamStart + ru * (contactDist - beamStart)
+      const rH = (2.2 + ru * 4.5) * scale
+      c.strokeStyle = accentHex
+      c.lineWidth = 0.85
+      c.globalAlpha = Math.sin(ru * Math.PI) * 0.65 * glow
+      c.beginPath()
+      c.ellipse(rx, 0, 1.4 * scale, rH, 0, 0, Math.PI * 2)
+      c.stroke()
+    }
+
+    // Precision holographic target-lock reticle at beam contact point
+    c.save()
+    c.translate(contactDist, 0)
+    c.rotate(t * 1.4 * bendSign)
+    c.strokeStyle = accentHex
+    c.lineWidth = 0.95
+    c.globalAlpha = 0.72 * glow
+    const retR = 6.2 * scale
+    for (let q = 0; q < 4; q++) {
+      const qa = q * Math.PI * 0.5
+      c.beginPath()
+      c.arc(0, 0, retR, qa + 0.24, qa + Math.PI * 0.5 - 0.24)
+      c.stroke()
+      c.beginPath()
+      c.moveTo(Math.cos(qa) * (retR - 2.2 * scale), Math.sin(qa) * (retR - 2.2 * scale))
+      c.lineTo(Math.cos(qa) * (retR + 2.4 * scale), Math.sin(qa) * (retR + 2.4 * scale))
+      c.stroke()
+    }
+    stampGlow(c, accentSprite, 0, 0, 10.5 * scale, 0.78 * glow)
+    stampGlow(c, spWhite, 0, 0, 4.2 * scale, 0.85 * glow)
+    c.restore()
   }
-  stampGlow(c, accentSprite, 0, 0, 10.5 * scale, 0.78 * glow)
-  stampGlow(c, spWhite, 0, 0, 4.2 * scale, 0.85 * glow)
-  c.restore()
 
   c.restore()
 
@@ -1877,13 +2253,23 @@ function renderTechnologyTechOverlay(
   const cx = sceneW * 0.5 - offsetX + smoothPx * 18
   const cy = h * 0.48 + smoothPy * 14
   const minDim = Math.min(sceneW, h)
-  const spread = minDim * 0.39
+  const warpCurve = warpProgress * warpProgress
+  // Smooth S-curve morph from 3D particle sphere -> Anatomical Human Brain on click warp
+  const rawBrain = Math.max(0, Math.min(1, (warpProgress - 0.03) / 0.72))
+  const brainMorph = rawBrain * rawBrain * (3 - 2 * rawBrain)
+  const spread = minDim * (0.39 + warpCurve * 0.04)
+  const brainScale = minDim * (0.41 + brainMorph * 0.04)
   const fov = minDim * 0.94
-  const glow = 0.78 + energy * 0.52
+  const glow = 0.78 + energy * 0.52 + warpCurve * 0.85
 
-  // Smooth 3D rotation + interactive pointer tilt
-  const rotY = t * 0.18 + smoothPx * 0.85
-  const rotX = Math.sin(t * 0.26) * 0.24 + smoothPy * 0.62
+  // Smooth 3D rotation in idle -> continuous 3D holographic turntable orbit on click so both hemispheres & depth read clearly!
+  const idleRotY = t * 0.18 + smoothPx * 0.85
+  const idleRotX = Math.sin(t * 0.26) * 0.24 + smoothPy * 0.62
+  const targetBrainRotY = 0.36 + warpProgress * 0.92
+  const wrappedIdleY =
+    targetBrainRotY + ((((idleRotY - targetBrainRotY + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) - Math.PI)
+  const rotY = wrappedIdleY + (targetBrainRotY - wrappedIdleY) * brainMorph
+  const rotX = idleRotX * (1 - brainMorph) + (-0.22 + smoothPy * 0.14) * brainMorph
   const cosY = Math.cos(rotY)
   const sinY = Math.sin(rotY)
   const cosX = Math.cos(rotX)
@@ -1910,7 +2296,7 @@ function renderTechnologyTechOverlay(
   }
   c.restore()
 
-  // 2. Project all 3D constellation nodes with gentle organic drift
+  // 2. Project all 3D constellation nodes (smoothly morphing into anatomical brain curves on click)
   const proj: {
     n: ConstellationNode
     sx: number
@@ -1919,60 +2305,222 @@ function renderTechnologyTechOverlay(
     depth: number
     neighbors: number[]
   }[] = []
+  const brainPathPoints = new Map<
+    number,
+    { order: number; sx: number; sy: number; z: number; depth: number; kind: number }[]
+  >()
 
   for (let i = 0; i < constellationNodes.length; i++) {
     const n = constellationNodes[i]!
-    const driftX = n.x * spread + Math.sin(t * 0.55 + n.phase) * 14 * n.vx * 18
-    const driftY = n.y * spread + Math.cos(t * 0.48 + n.phase * 1.3) * 14 * n.vy * 18
-    const driftZ = n.z * spread + Math.sin(t * 0.42 + n.phase * 0.7) * 14 * n.vz * 18
+    const driftAmp = 1 - brainMorph * 0.92
+    const sphereX = n.x * spread + Math.sin(t * 0.55 + n.phase) * 14 * n.vx * 18 * driftAmp
+    const sphereY = n.y * spread + Math.cos(t * 0.48 + n.phase * 1.3) * 14 * n.vy * 18 * driftAmp
+    const sphereZ = n.z * spread + Math.sin(t * 0.42 + n.phase * 0.7) * 14 * n.vz * 18 * driftAmp
 
-    const x1 = driftX * cosY - driftZ * sinY
-    const z1 = driftX * sinY + driftZ * cosY
-    const y2 = driftY * cosX - z1 * sinX
-    const z2 = driftY * sinX + z1 * cosX
+    // Staggered organic swirl as particles coalesce onto each 3D cortical fold
+    const nodeDelay = (n.phase / (Math.PI * 2)) * 0.14
+    const localM = Math.max(0, Math.min(1, (brainMorph - nodeDelay) / (1 - nodeDelay)))
+    const smoothM = localM * localM * (3 - 2 * localM)
+    const swirl = Math.sin(smoothM * Math.PI) * 0.18
+    const brainX = n.bx * brainScale
+    const brainY = n.by * brainScale
+    const brainZ = n.bz * brainScale
+
+    const mx = sphereX + (brainX - sphereX) * smoothM - Math.sin(n.phase + t * 2.4) * swirl * minDim * 0.14
+    const my = sphereY + (brainY - sphereY) * smoothM + Math.cos(n.phase + t * 2.4) * swirl * minDim * 0.11
+    const mz = sphereZ + (brainZ - sphereZ) * smoothM
+
+    const x1 = mx * cosY - mz * sinY
+    const z1 = mx * sinY + mz * cosY
+    const y2 = my * cosX - z1 * sinX
+    const z2 = my * sinX + z1 * cosX
 
     const depth = fov / (fov + z2 + spread * 0.95)
     const sx = cx + x1 * depth
     const sy = cy + y2 * depth
     proj.push({ n, sx, sy, z: z2, depth, neighbors: [] })
+
+    if (brainMorph > 0.08 && n.brainPathId >= 0) {
+      let arr = brainPathPoints.get(n.brainPathId)
+      if (!arr) {
+        arr = []
+        brainPathPoints.set(n.brainPathId, arr)
+      }
+      arr.push({ order: n.brainOrder, sx, sy, z: z2, depth, kind: n.brainKind })
+    }
   }
 
   // Z-sort back to front for true depth layering
   proj.sort((a, b) => b.z - a.z)
 
-  const linkDist = Math.min(132, Math.max(76, minDim * 0.19))
+  const linkDist = Math.min(114, Math.max(66, minDim * 0.165))
+  const sphereWebAlpha = Math.max(0, 1 - brainMorph * 1.15)
 
-  // 3. Luminous Neon Constellation Connections & Neighbor Graph
-  for (let i = 0; i < proj.length; i++) {
-    const a = proj[i]!
-    if (a.sx < -linkDist || a.sx > w + linkDist) continue
-    for (let j = i + 1; j < proj.length; j++) {
-      const b = proj[j]!
-      const dx = a.sx - b.sx
-      const dy = a.sy - b.sy
-      const d = Math.hypot(dx, dy)
-      if (d < linkDist) {
-        const alpha = (1 - d / linkDist) * 0.36 * Math.min(a.depth, b.depth) * glow
-        const rgb = PRISM_RGB[a.n.colorIdx]!
-        c.beginPath()
-        c.moveTo(a.sx, a.sy)
-        c.lineTo(b.sx, b.sy)
-        c.strokeStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`
-        c.lineWidth = 0.72
-        c.stroke()
+  // 3A. Idle 3D Prism Constellation Web (uses fixed inIdleWeb subset so Z-sorting never flickers!)
+  if (sphereWebAlpha > 0.02) {
+    c.globalAlpha = 1
+    for (let i = 0; i < proj.length; i++) {
+      const a = proj[i]!
+      if (!a.n.inIdleWeb) continue
+      if (a.sx < -linkDist || a.sx > w + linkDist) continue
+      for (let j = i + 1; j < proj.length; j++) {
+        const b = proj[j]!
+        if (!b.n.inIdleWeb) continue
+        const dx = a.sx - b.sx
+        const dy = a.sy - b.sy
+        const d = Math.hypot(dx, dy)
+        if (d < linkDist) {
+          const alpha = (1 - d / linkDist) * 0.34 * Math.min(a.depth, b.depth) * glow * sphereWebAlpha
+          const rgb = PRISM_RGB[a.n.colorIdx]!
+          c.beginPath()
+          c.moveTo(a.sx, a.sy)
+          c.lineTo(b.sx, b.sy)
+          c.strokeStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`
+          c.lineWidth = 0.72
+          c.stroke()
 
-        if (a.neighbors.length < 4 && b.neighbors.length < 4) {
-          a.neighbors.push(j)
+          if (a.neighbors.length < 4 && b.neighbors.length < 4) {
+            a.neighbors.push(j)
+          }
         }
       }
     }
   }
 
-  // 4. Translucent Refracting Glass Polyhedron Facets (Crystal Mesh)
-  if (!mobile) {
+  // 3B. True 3D Holographic Dual-Hemisphere Brain: Emitter Base, Depth-Sorted Cortical Folds & Laser Scan Plane
+  if (brainMorph > 0.08) {
+    const foldAlpha = Math.min(1, (brainMorph - 0.08) / 0.68)
+    const scanY = cy + Math.sin(t * 2.8) * brainScale * 0.78
+    c.save()
+    c.lineCap = 'round'
+    c.lineJoin = 'round'
+
+    // Holographic projector emitter rings & rising volumetric light cone beneath the brainstem
+    const baseY = cy + brainScale * 0.96
+    const coneGrad = c.createLinearGradient(cx, baseY, cx, cy - brainScale * 0.72)
+    coneGrad.addColorStop(0, `rgba(34, 211, 238, ${0.26 * foldAlpha})`)
+    coneGrad.addColorStop(0.45, `rgba(56, 189, 248, ${0.09 * foldAlpha})`)
+    coneGrad.addColorStop(1, 'rgba(34, 211, 238, 0)')
+    c.fillStyle = coneGrad
+    c.beginPath()
+    c.moveTo(cx - brainScale * 0.36, baseY)
+    c.lineTo(cx + brainScale * 0.36, baseY)
+    c.lineTo(cx + brainScale * 0.96, cy - brainScale * 0.68)
+    c.lineTo(cx - brainScale * 0.96, cy - brainScale * 0.68)
+    c.closePath()
+    c.fill()
+
+    // Concentric holographic base rings
+    for (let ring = 0; ring < 3; ring++) {
+      const rx = brainScale * (0.28 + ring * 0.16)
+      const ry = rx * 0.28
+      c.strokeStyle =
+        ring === 0
+          ? `rgba(125, 249, 255, ${0.72 * foldAlpha})`
+          : `rgba(56, 189, 248, ${(0.42 - ring * 0.11) * foldAlpha})`
+      c.lineWidth = ring === 0 ? 1.5 : 1.0
+      if (ring === 1) c.setLineDash([6, 8])
+      c.beginPath()
+      c.ellipse(cx, baseY, rx, ry, 0, 0, Math.PI * 2)
+      c.stroke()
+      c.setLineDash([])
+    }
+
+    // Sort all 3D brain curves back-to-front by average Z so rear hemisphere dims behind front hemisphere!
+    const sortedCurves = Array.from(brainPathPoints.entries())
+      .map(([pathId, pts]) => {
+        let sumZ = 0
+        for (let k = 0; k < pts.length; k++) sumZ += pts[k]!.z
+        return { pathId, pts, avgZ: sumZ / Math.max(1, pts.length) }
+      })
+      .sort((a, b) => b.avgZ - a.avgZ)
+
+    for (const { pathId, pts, avgZ } of sortedCurves) {
+      if (pts.length < 2) continue
+      const kind = pts[0]!.kind
+      // Stereoscopic 3D depth shading: front hemisphere crisp bright cyan/white, back hemisphere deeper violet/blue
+      const frontFactor = Math.max(0.28, Math.min(1, 0.68 - avgZ / (brainScale * 1.15)))
+      const isBack = frontFactor < 0.58
+
+      const baseStroke =
+        kind === 0
+          ? isBack
+            ? `rgba(56, 189, 248, ${0.44 * foldAlpha * frontFactor})`
+            : `rgba(145, 250, 255, ${0.95 * foldAlpha * frontFactor})`
+          : kind === 2
+            ? `rgba(192, 132, 252, ${0.84 * foldAlpha * frontFactor})`
+            : kind === 3
+              ? `rgba(96, 165, 250, ${0.86 * foldAlpha * frontFactor})`
+              : kind === 4
+                ? `rgba(244, 114, 182, ${0.78 * foldAlpha * frontFactor})`
+                : isBack
+                  ? `rgba(99, 102, 241, ${0.46 * foldAlpha * frontFactor})`
+                  : `rgba(56, 224, 248, ${0.86 * foldAlpha * frontFactor})`
+
+      // Outer holographic bloom pass
+      c.globalAlpha = 1
+      c.beginPath()
+      c.moveTo(pts[0]!.sx, pts[0]!.sy)
+      for (let k = 1; k < pts.length; k++) {
+        c.lineTo(pts[k]!.sx, pts[k]!.sy)
+      }
+      c.strokeStyle =
+        kind === 0
+          ? `rgba(34, 211, 238, ${0.28 * foldAlpha * frontFactor})`
+          : `rgba(139, 92, 246, ${0.22 * foldAlpha * frontFactor})`
+      c.lineWidth = (kind === 0 ? 4.4 : 2.8) * (0.65 + frontFactor * 0.45)
+      c.stroke()
+
+      // Crisp inner 3D holographic filament
+      c.strokeStyle = baseStroke
+      c.lineWidth = (kind === 0 ? 1.65 : kind === 1 ? 1.25 : 1.15) * (0.65 + frontFactor * 0.45)
+      c.stroke()
+
+      // Holographic scanline intersection highlight: glow segments near the sweeping scan plane
+      for (let k = 0; k < pts.length; k++) {
+        const pt = pts[k]!
+        const scanDist = Math.abs(pt.sy - scanY)
+        if (scanDist < brainScale * 0.085) {
+          const scanHit = (1 - scanDist / (brainScale * 0.085)) * foldAlpha * frontFactor
+          stampGlow(c, spCyan, pt.sx, pt.sy, 7.5 * pt.depth, scanHit * 0.75)
+        }
+      }
+
+      // Racing synaptic action-potential pulse along each 3D cortical fold
+      const pulseFrac = ((t * (1.15 + (pathId % 3) * 0.32) + pathId * 0.23) % 1) * (pts.length - 1)
+      const pIdx = Math.floor(pulseFrac)
+      const pRem = pulseFrac - pIdx
+      const pA = pts[pIdx]!
+      const pB = pts[Math.min(pts.length - 1, pIdx + 1)]!
+      const px0 = pA.sx + (pB.sx - pA.sx) * pRem
+      const py0 = pA.sy + (pB.sy - pA.sy) * pRem
+      stampGlow(c, spWhite, px0, py0, (kind === 0 ? 9.5 : 7.0) * frontFactor, 0.88 * foldAlpha * frontFactor)
+    }
+
+    // Subtle horizontal holographic laser scanline ring sweeping vertically across the 3D brain
+    c.globalAlpha = 1
+    const scanRelY = (scanY - cy) / (brainScale * 0.82)
+    const scanHalfW = Math.sqrt(Math.max(0.08, 1 - scanRelY * scanRelY * 0.88)) * brainScale * 0.92
+    const scanGrad = c.createLinearGradient(cx - scanHalfW, scanY, cx + scanHalfW, scanY)
+    scanGrad.addColorStop(0, 'rgba(34, 211, 238, 0)')
+    scanGrad.addColorStop(0.5, `rgba(186, 250, 255, ${0.58 * foldAlpha})`)
+    scanGrad.addColorStop(1, 'rgba(34, 211, 238, 0)')
+    c.strokeStyle = scanGrad
+    c.lineWidth = 1.6
+    c.beginPath()
+    c.moveTo(cx - scanHalfW, scanY)
+    c.lineTo(cx + scanHalfW, scanY)
+    c.stroke()
+
+    c.restore()
+  }
+
+  // 4. Translucent Refracting Glass Polyhedron Facets (idle crystal mesh)
+  if (!mobile && sphereWebAlpha > 0.05) {
+    c.globalAlpha = 1
     for (let i = 0; i < proj.length; i++) {
       const a = proj[i]!
-      if (a.neighbors.length < 2) continue
+      if (!a.n.inIdleWeb || a.neighbors.length < 2) continue
       for (let k = 0; k < a.neighbors.length - 1; k++) {
         const b = proj[a.neighbors[k]!]!
         const dNode = proj[a.neighbors[k + 1]!]!
@@ -1983,28 +2531,40 @@ function renderTechnologyTechOverlay(
           c.lineTo(b.sx, b.sy)
           c.lineTo(dNode.sx, dNode.sy)
           c.closePath()
-          c.fillStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${0.038 * glow})`
+          c.fillStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${0.038 * glow * sphereWebAlpha})`
           c.fill()
         }
       }
     }
   }
 
-  // 5. Depth-of-Field Bokeh (far) & Crisp Glow Core (near) + Hero Hub Orbital Rings
+  // 5. Smooth Depth-of-Field Bokeh & Crisp Glow Core + Hero Hub Orbital Rings (no threshold pop)
   for (let i = 0; i < proj.length; i++) {
     const p = proj[i]!
     if (p.sx < -48 || p.sx > w + 48) continue
-    const isFar = p.depth < 0.72
-    const sprite = isFar
-      ? (spPrismBokeh[p.n.colorIdx] ?? spCyan)
-      : (spPrismGlows[p.n.colorIdx] ?? spCyan)
-    const sz = p.n.size * p.depth * (p.n.isHub ? 14.5 : 9.8)
+    const sizeScale = 1 - brainMorph * 0.46
+    const sz = p.n.size * p.depth * (p.n.isHub ? 14.5 : 9.8) * sizeScale
+    const idleNodeWeight = p.n.inIdleWeb ? 1 : 0.32 + brainMorph * 0.68
+    const baseAlpha = Math.min(0.96, (0.34 + p.depth * 0.56) * glow) * idleNodeWeight
 
-    c.globalAlpha = Math.min(0.96, (0.34 + p.depth * 0.56) * glow)
-    c.drawImage(sprite, p.sx - sz * 0.5, p.sy - sz * 0.5, sz, sz)
+    // Smoothly blend bokeh -> crisp glow across depth [0.64, 0.78] so particles never pop
+    const bokehBlend =
+      brainMorph < 0.5
+        ? Math.max(0, Math.min(1, (0.78 - p.depth) / 0.14)) * (1 - brainMorph * 2)
+        : 0
+    const glowSprite = spPrismGlows[p.n.colorIdx] ?? spCyan
+    if (bokehBlend > 0.02) {
+      const bokehSprite = spPrismBokeh[p.n.colorIdx] ?? spCyan
+      c.globalAlpha = baseAlpha * bokehBlend
+      c.drawImage(bokehSprite, p.sx - sz * 0.5, p.sy - sz * 0.5, sz, sz)
+    }
+    if (bokehBlend < 0.98) {
+      c.globalAlpha = baseAlpha * (1 - bokehBlend)
+      c.drawImage(glowSprite, p.sx - sz * 0.5, p.sy - sz * 0.5, sz, sz)
+    }
 
-    if (p.n.isHub) {
-      c.globalAlpha = 0.5 * p.depth * glow
+    if (p.n.isHub && brainMorph < 0.85) {
+      c.globalAlpha = 0.5 * p.depth * glow * (1 - brainMorph)
       c.strokeStyle = 'rgba(240, 249, 255, 0.58)'
       c.lineWidth = 0.78
       c.beginPath()
@@ -2014,6 +2574,7 @@ function renderTechnologyTechOverlay(
   }
 
   // 6. Four High-Tech IK Robotic Manipulator Arms operating around the central 3D particle sphere
+  // Standby/calm in idle -> engage & rapidly articulate inward on click warp!
   if (!mobile && w > 240) {
     const armScale = Math.max(0.65, Math.min(1.12, minDim / 560))
     const l1 = spread * 0.62
@@ -2026,29 +2587,56 @@ function renderTechnologyTechOverlay(
       phase: number
       bend: -1 | 1
       pink: boolean
+      camera?: boolean
     }[] = [
       // Top-left manipulator
       { baseAng: -2.48, baseRad: 1.48, targetRad: 0.72, orbitSpeed: 0.55, phase: 0.2, bend: -1, pink: false },
       // Bottom-left manipulator
       { baseAng: 2.48, baseRad: 1.48, targetRad: 0.74, orbitSpeed: 0.48, phase: 1.9, bend: 1, pink: true },
-      // Top-right manipulator
-      { baseAng: -0.66, baseRad: 1.48, targetRad: 0.72, orbitSpeed: 0.52, phase: 3.4, bend: 1, pink: true },
+      // Top-right high-tech optical camera gimbal arm
+      { baseAng: -0.66, baseRad: 1.48, targetRad: 0.76, orbitSpeed: 0.42, phase: 3.4, bend: 1, pink: true, camera: true },
       // Bottom-right manipulator
       { baseAng: 0.66, baseRad: 1.48, targetRad: 0.74, orbitSpeed: 0.6, phase: 4.8, bend: -1, pink: false },
     ]
+    const armTime = t + warpCurve * 1.45
     for (const arm of armSpecs) {
       const bx = cx + Math.cos(arm.baseAng) * spread * arm.baseRad
       const by = cy + Math.sin(arm.baseAng) * spread * arm.baseRad * 0.88
       if (bx < -160 || bx > w + 160) continue
-      const targetAng = arm.baseAng + Math.sin(t * arm.orbitSpeed + arm.phase) * 0.24
-      const targetR = spread * (arm.targetRad + Math.cos(t * (arm.orbitSpeed * 1.3) + arm.phase) * 0.08)
+      // Graceful continuous idle calibration + slow, deliberate cinematic engage on click warp
+      const idleSwing = Math.sin(t * arm.orbitSpeed + arm.phase) * 0.24
+      const engageSwing = Math.sin(warpProgress * Math.PI * 1.1 + arm.phase) * 0.2 * warpProgress
+      const targetAng = arm.baseAng + idleSwing + engageSwing
+      const idleBreath = Math.cos(t * (arm.orbitSpeed * 1.3) + arm.phase) * 0.08
+      const convergeR =
+        arm.targetRad +
+        idleBreath -
+        warpProgress * 0.2 +
+        Math.cos(warpProgress * Math.PI * 1.4 + arm.phase) * 0.04 * warpProgress
+      const targetR = spread * Math.max(0.44, convergeR)
       const tx = cx + Math.cos(targetAng) * targetR
       const ty = cy + Math.sin(targetAng) * targetR
-      drawParticleManipulatorArm(c, bx, by, tx, ty, cx, cy, l1, l2, arm.bend, armScale, t, glow, arm.pink)
+      drawParticleManipulatorArm(
+        c,
+        bx,
+        by,
+        tx,
+        ty,
+        cx,
+        cy,
+        l1,
+        l2,
+        arm.bend,
+        armScale,
+        armTime,
+        glow,
+        arm.pink,
+        Boolean(arm.camera),
+      )
     }
   }
 
-  // 7. Expanding Energy Resonance Pulse Waves
+  // 7. Expanding Energy Resonance Pulse Waves + Click Overdrive Shockwave
   for (let pIdx = 0; pIdx < 2; pIdx++) {
     const prog = (t * 0.24 + pIdx * 0.5) % 1
     const rPulse = 12 + prog * minDim * 0.52
@@ -2059,6 +2647,16 @@ function renderTechnologyTechOverlay(
     c.beginPath()
     c.arc(cx, cy, rPulse, 0, Math.PI * 2)
     c.stroke()
+  }
+  if (warpProgress > 0.02) {
+    const rShock = minDim * (0.08 + warpProgress * 0.68)
+    const sAlpha = (1 - warpProgress * 0.65) * 0.85
+    c.strokeStyle = `rgba(125, 249, 255, ${sAlpha})`
+    c.lineWidth = 2.4
+    c.beginPath()
+    c.arc(cx, cy, rShock, 0, Math.PI * 2)
+    c.stroke()
+    stampGlow(c, spCyan, cx, cy, minDim * (0.14 + warpCurve * 0.2), warpProgress * 0.22)
   }
 
   c.restore()
@@ -2964,39 +3562,7 @@ function renderGalleryWebGLOverlay(
   const warpCurve = warpProgress * warpProgress
 
   if (props.theme === 'nature') {
-    c.save()
-    c.globalCompositeOperation = 'lighter'
-    c.lineCap = 'round'
-    // Periodic shooting stars streaking across the aurora sky
-    for (let m = 0; m < 2; m++) {
-      const cycle = (t * 0.22 + m * 0.53) % 1
-      if (cycle < 0.16) {
-        const p = cycle / 0.16
-        const fade = Math.sin(p * Math.PI)
-        const startX = sceneW * (m === 0 ? 0.24 : 0.76) - offsetX
-        const startY = h * (m === 0 ? 0.12 : 0.18)
-        const dir = m === 0 ? 1 : -1
-        const mx = startX + dir * p * sceneW * 0.24
-        const my = startY + p * h * 0.14
-        c.strokeStyle = '#e0fff6'
-        c.lineWidth = 1.6
-        c.globalAlpha = fade * 0.88
-        c.beginPath()
-        c.moveTo(mx, my)
-        c.lineTo(mx - dir * 60 * fade, my - 28 * fade)
-        c.stroke()
-        stampGlow(c, spWhite, mx, my, 8 * fade, fade * 0.95)
-      }
-    }
-    // Glowing fireflies with delicate light trails
-    for (let i = 0; i < Math.min(26, particles.length); i++) {
-      const p = particles[i]!
-      const x = (((p.x + Math.sin(t * 0.42 + p.phase) * p.sway) % 1) + 1) % 1 * sceneW - offsetX + px * 0.5
-      const y = (0.48 + ((((p.y - t * p.vy * 0.24) % 1) + 1) % 1) * 0.48) * h + py * 0.35
-      const pulse = 0.35 + 0.65 * Math.sin(t * 2.4 + p.phase)
-      stampGlow(c, spMint, x, y, p.size * (3.2 + energy * 1.4), p.alpha * pulse * 0.85)
-    }
-    c.restore()
+    // Pure relativistic black hole shader without 2D aurora/firefly clutter
     return
   }
 
@@ -3123,7 +3689,7 @@ function drawFrame(now: number) {
   smoothPy += (props.pointerY - smoothPy) * Math.min(1, dt * 6)
 
   if (props.warp) {
-    warpProgress = Math.min(1, warpProgress + dt * 1.8)
+    warpProgress = Math.min(1, warpProgress + dt * (props.theme === 'technology' ? 1.05 : 1.8))
   } else if (warpProgress > 0) {
     warpProgress = Math.max(0, warpProgress - dt * 3)
   }

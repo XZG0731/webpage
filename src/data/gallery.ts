@@ -18,7 +18,7 @@ export const galleryItems: readonly GalleryItem[] = [
     description: 'Escape into peaceful forests and enjoy the calm beauty of nature.',
     effectTheme: 'nature',
     backdropGradient:
-      'radial-gradient(circle at 30% 25%, rgba(34, 240, 178, 0.28), transparent 55%), linear-gradient(160deg, #031412 0%, #072b26 52%, #041411 100%)',
+      'radial-gradient(circle at 50% 48%, rgba(89, 219, 238, 0.22), rgba(252, 115, 191, 0.14) 38%, transparent 65%), linear-gradient(160deg, #030308 0%, #0b0818 52%, #04040a 100%)',
   },
   {
     id: 'technology',
@@ -33,7 +33,7 @@ export const galleryItems: readonly GalleryItem[] = [
   {
     id: 'journey',
     eyebrow: 'Journey',
-    title: 'Travel',
+    title: 'Guide',
     description: 'Create unforgettable memories in beautiful destinations.',
     effectTheme: 'journey',
     backdropGradient:

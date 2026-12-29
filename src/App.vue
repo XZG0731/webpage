@@ -42,7 +42,6 @@ const selectedIndex = ref(0)
 const hoveredIndex = ref<number | null>(null)
 const focusedIndex = ref<number | null>(null)
 const announcement = ref('')
-const panelNumerals = ['Geography', 'Technology', 'Guide', 'History', 'News'] as const
 
 const displayedIndex = computed(
   () => focusedIndex.value ?? hoveredIndex.value ?? selectedIndex.value,
@@ -119,10 +118,6 @@ function previewFocusedPanel(index: number | null) {
   if (index !== null) {
     preloadDestination(galleryItems[index]?.destination)
   }
-}
-
-function panelNumber(index: number) {
-  return panelNumerals[index] ?? String(index + 1).padStart(2, '0')
 }
 
 function syncViewFromHash() {
@@ -211,11 +206,13 @@ async function openDestination(panelIndex: number, targetView: AppView, targetHa
   const isWarpTransition =
     targetView === 'history' || targetView === 'guide' || targetView === 'tech' || targetView === 'news'
   const expandDuration =
-    targetView === 'history'
-      ? 720
-      : targetView === 'guide' || targetView === 'tech' || targetView === 'news'
-        ? 680
-        : 520
+    targetView === 'tech'
+      ? 1650
+      : targetView === 'history'
+        ? 720
+        : targetView === 'guide' || targetView === 'news'
+          ? 680
+          : 520
   const endScale =
     targetView === 'guide'
       ? 'scale(1.16)'
@@ -394,7 +391,6 @@ onBeforeUnmount(() => {
         v-for="(item, index) in galleryItems"
         :key="item.id"
         :index="index"
-        :number="panelNumber(index)"
         :eyebrow="item.eyebrow"
         :title="item.title"
         :description="item.description"
@@ -420,7 +416,11 @@ onBeforeUnmount(() => {
       class="guide-portal__image"
       :theme="portalItem.effectTheme"
       :active="true"
-      :warp="portalItem.effectTheme === 'history' || portalItem.effectTheme === 'journey'"
+      :warp="
+        portalItem.effectTheme === 'history' ||
+        portalItem.effectTheme === 'journey' ||
+        portalItem.effectTheme === 'technology'
+      "
     />
     <span class="guide-portal__overlay" />
     <span class="guide-portal__veil" />
