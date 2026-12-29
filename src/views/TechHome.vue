@@ -25,7 +25,7 @@ type EcoCategory = 'all' | TechEcosystemLink['category']
 interface TechFeedPayload {
   updatedAt: string
   sources: {
-    id: 'ai' | 'tech' | 'hn' | 'arxiv'
+    id: 'ai' | 'tech' | 'auto' | 'hn' | 'game'
     label: string
     ok: boolean
     count: number
@@ -56,7 +56,7 @@ const ecoTabs: readonly { id: EcoCategory; label: string }[] = [
   { id: 'Hardware & Infra', label: '算力与芯片' },
 ]
 
-const quickKeywords = ['AI', '大模型', 'Agent', '开源', '芯片', '机器人', 'LLM', 'NVIDIA'] as const
+const quickKeywords = ['AI', '大模型', 'Agent', '汽车', '智驾', '游戏', '芯片', '机器人', 'NVIDIA'] as const
 
 const updatedTimeText = computed(() => {
   const ts = feed.value?.updatedAt

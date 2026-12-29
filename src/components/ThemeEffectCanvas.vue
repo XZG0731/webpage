@@ -75,12 +75,14 @@ const props = withDefaults(
     pointerX?: number
     pointerY?: number
     warp?: boolean
+    zoom?: number
   }>(),
   {
     active: false,
     pointerX: 0,
     pointerY: 0,
     warp: false,
+    zoom: 1,
   },
 )
 
@@ -180,6 +182,7 @@ let lastRenderTime = 0
 let energy = props.active ? 1 : 0.35
 let smoothPx = 0
 let smoothPy = 0
+let smoothZoom = props.zoom
 let gearPhase = 0
 let dialPhase = 0
 let journeyRush = 0
@@ -3687,6 +3690,7 @@ function drawFrame(now: number) {
   energy += (targetEnergy - energy) * Math.min(1, dt * 5)
   smoothPx += (props.pointerX - smoothPx) * Math.min(1, dt * 6)
   smoothPy += (props.pointerY - smoothPy) * Math.min(1, dt * 6)
+  smoothZoom += (props.zoom - smoothZoom) * Math.min(1, dt * 8)
 
   if (props.warp) {
     warpProgress = Math.min(1, warpProgress + dt * (props.theme === 'technology' ? 1.05 : 1.8))
@@ -3707,7 +3711,7 @@ function drawFrame(now: number) {
   const offsetX = gallery ? Math.max(0, (sceneW - width) * 0.5) : 0
 
   if (gallery && glRenderer) {
-    glRenderer.render(t, energy, smoothPx, smoothPy, warpProgress)
+    glRenderer.render(t, energy, smoothPx, smoothPy, warpProgress, smoothZoom)
     ctx.clearRect(0, 0, width, height)
     renderGalleryWebGLOverlay(ctx, width, height, t, offsetX)
     return

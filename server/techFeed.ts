@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-export type TechFeedSourceId = 'ai' | 'tech' | 'hn' | 'arxiv'
+export type TechFeedSourceId = 'ai' | 'tech' | 'auto' | 'hn' | 'game'
 
 export interface TechFeedItem {
   id: string
@@ -9,6 +9,7 @@ export interface TechFeedItem {
   title: string
   summary?: string
   url: string
+  image?: string
   publishedAt?: string
   meta?: string
   tag?: string
@@ -72,11 +73,36 @@ function truncateText(text: string, maxLen: number): string {
   return `${text.slice(0, maxLen - 1).trim()}…`
 }
 
+function extractRssImage(block: string): string | undefined {
+  const decoded = block
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+
+  const candidates: string[] = []
+  const encMatch = decoded.match(/<enclosure[^>]+url=["'](https?:\/\/[^"']+)["']/i)
+  if (encMatch?.[1]) candidates.push(encMatch[1])
+  const mediaMatch = decoded.match(/<media:(?:content|thumbnail)[^>]+url=["'](https?:\/\/[^"']+)["']/i)
+  if (mediaMatch?.[1]) candidates.push(mediaMatch[1])
+  for (const m of decoded.matchAll(/<img[^>]+src=["'](https?:\/\/[^"'\s>]+)["']/gi)) {
+    if (m[1]) candidates.push(m[1])
+  }
+
+  for (const raw of candidates) {
+    if (/avatar|icon|logo|emoji|pixel|tracker|1x1|hm\.baidu/i.test(raw)) continue
+    return raw.replace(/^http:\/\//i, 'https://')
+  }
+  return undefined
+}
+
 function parseRssFeed(
   xml: string,
-  category: 'ai' | 'tech',
+  category: 'ai' | 'tech' | 'auto' | 'game',
   source: string,
   limit: number,
+  filterFn?: (title: string, summary: string) => boolean,
 ): TechFeedItem[] {
   const items: TechFeedItem[] = []
   const matches = xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)
@@ -92,6 +118,7 @@ function parseRssFeed(
       block.match(/<description\b[^>]*>([\s\S]*?)<\/description>/i)?.[1] ?? '',
     )
     if (isSuspectedAd(title, rawDesc)) continue
+    if (filterFn && !filterFn(title, rawDesc)) continue
 
     seen.add(title)
     const desc = cleanSummary(rawDesc)
@@ -103,6 +130,7 @@ function parseRssFeed(
     const url = rawLink.startsWith('http')
       ? rawLink
       : `https://www.bing.com/search?q=${encodeURIComponent(title)}`
+    const image = extractRssImage(block)
 
     items.push({
       id: `${category}-${items.length}-${title.slice(0, 16)}`,
@@ -111,12 +139,61 @@ function parseRssFeed(
       title,
       summary: desc ? truncateText(desc, 130) : undefined,
       url,
+      image,
       publishedAt: pubDate || undefined,
-      tag: items.length < 2 ? 'HOT' : category === 'ai' ? 'AI' : 'TECH',
+      tag:
+        items.length < 2
+          ? 'HOT'
+          : category === 'ai'
+            ? 'AI'
+            : category === 'auto'
+              ? 'AUTO'
+              : category === 'game'
+                ? 'GAME'
+                : 'TECH',
     })
   }
 
   return items
+}
+
+const AUTO_TOPIC_REGEX =
+  /汽车|新能源|电动车|智驾|自动驾驶|特斯拉|Tesla|比亚迪|BYD|小米汽车|SU7|YU7|理想|蔚来|NIO|小鹏|XPeng|问界|鸿蒙智行|极氪|Zeekr|阿维塔|零跑|奇瑞|吉利|长城|宝马|奔驰|奥迪|保时捷|丰田|本田|大众|仰望|方程豹|腾势|尊界|智界|享界|尚界|车企|动力电池|固态电池|激光雷达|超充|换电|SUV|MPV|轿跑|纯电|混动|增程|纽北|赛车/i
+
+async function fetchItHomeXml(): Promise<string> {
+  const res = await fetch('https://www.ithome.com/rss/', {
+    headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, text/xml, */*' },
+    signal: AbortSignal.timeout(8000),
+  })
+  if (!res.ok) throw new Error(`ITHome HTTP ${res.status}`)
+  return res.text()
+}
+
+async function fetchCnEvPostAuto(limit: number): Promise<TechFeedItem[]> {
+  try {
+    const res = await fetch('https://cnevpost.com/feed/', {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, text/xml, */*' },
+      signal: AbortSignal.timeout(8000),
+    })
+    if (!res.ok) return []
+    const xml = await res.text()
+    return parseRssFeed(xml, 'auto', 'CnEVPost 汽车', limit).map((item, idx) => ({
+      ...item,
+      id: `auto-cnev-${idx}-${item.title.slice(0, 14)}`,
+      tag: idx === 0 ? 'EV' : 'AUTO',
+    }))
+  } catch {
+    return []
+  }
+}
+
+async function fetchAutoNews(itHomeXml: string | null, limit: number): Promise<TechFeedItem[]> {
+  const cnItems = itHomeXml
+    ? parseRssFeed(itHomeXml, 'auto', 'IT之家 汽车', limit, (title) => AUTO_TOPIC_REGEX.test(title))
+    : []
+  if (cnItems.length >= limit) return cnItems.slice(0, limit)
+  const globalItems = await fetchCnEvPostAuto(limit - cnItems.length)
+  return [...cnItems, ...globalItems].slice(0, limit)
 }
 
 async function fetchQbitAi(limit: number): Promise<TechFeedItem[]> {
@@ -145,14 +222,9 @@ async function fetchQbitAi(limit: number): Promise<TechFeedItem[]> {
   return (filtered.length > 0 ? filtered : all).slice(0, limit)
 }
 
-async function fetchItHomeTech(limit: number): Promise<TechFeedItem[]> {
-  const res = await fetch('https://www.ithome.com/rss/', {
-    headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, text/xml, */*' },
-    signal: AbortSignal.timeout(8000),
-  })
-  if (!res.ok) throw new Error(`ITHome HTTP ${res.status}`)
-  const xml = await res.text()
-  return parseRssFeed(xml, 'tech', 'IT之家', limit)
+async function fetchItHomeTech(itHomeXml: string | null, limit: number): Promise<TechFeedItem[]> {
+  const xml = itHomeXml ?? (await fetchItHomeXml())
+  return parseRssFeed(xml, 'tech', 'IT之家', limit, (title) => !AUTO_TOPIC_REGEX.test(title))
 }
 
 async function fetchHackerNews(limit: number): Promise<TechFeedItem[]> {
@@ -194,52 +266,40 @@ async function fetchHackerNews(limit: number): Promise<TechFeedItem[]> {
   return items
 }
 
-async function fetchArxivPapers(limit: number): Promise<TechFeedItem[]> {
-  const res = await fetch(
-    `https://export.arxiv.org/api/query?search_query=cat:cs.AI+OR+cat:cs.LG+OR+cat:cs.CL&sortBy=submittedDate&sortOrder=descending&max_results=${limit}`,
-    {
-      headers: { 'User-Agent': USER_AGENT, Accept: 'application/atom+xml, text/xml, */*' },
-      signal: AbortSignal.timeout(9000),
-    },
-  )
-  if (!res.ok) throw new Error(`arXiv HTTP ${res.status}`)
-  const xml = await res.text()
-  const entries = xml.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry>/gi)
-  const items: TechFeedItem[] = []
+async function fetchGameNews(limit: number): Promise<TechFeedItem[]> {
+  const half = Math.ceil(limit / 2)
+  const [gcoresRes, yystvRes] = await Promise.allSettled([
+    fetch('https://www.gcores.com/rss', {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, text/xml, */*' },
+      signal: AbortSignal.timeout(8000),
+    }).then(async (r) => {
+      if (!r.ok) throw new Error(`GCORES HTTP ${r.status}`)
+      return parseRssFeed(await r.text(), 'game', '机核 GCORES', half + 2)
+    }),
+    fetch('https://www.yystv.cn/rss/feed', {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, text/xml, */*' },
+      signal: AbortSignal.timeout(8000),
+    }).then(async (r) => {
+      if (!r.ok) throw new Error(`YYStv HTTP ${r.status}`)
+      return parseRssFeed(await r.text(), 'game', '游研社', half + 2)
+    }),
+  ])
 
-  for (const match of entries) {
-    if (items.length >= limit) break
-    const block = match[1] ?? ''
-    const title = decodeXmlEntities(block.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '')
-    if (!title) continue
-    const summary = decodeXmlEntities(
-      block.match(/<summary\b[^>]*>([\s\S]*?)<\/summary>/i)?.[1] ?? '',
-    )
-    const idUrl = decodeXmlEntities(block.match(/<id\b[^>]*>([\s\S]*?)<\/id>/i)?.[1] ?? '')
-    const published = decodeXmlEntities(
-      block.match(/<published\b[^>]*>([\s\S]*?)<\/published>/i)?.[1] ?? '',
-    )
-    const authorMatches = Array.from(block.matchAll(/<name>([\s\S]*?)<\/name>/gi)).map((m) =>
-      decodeXmlEntities(m[1] ?? ''),
-    )
-    const authorsLabel =
-      authorMatches.length > 2
-        ? `${authorMatches.slice(0, 2).join(', ')} et al.`
-        : authorMatches.join(', ')
+  const gcores = gcoresRes.status === 'fulfilled' ? gcoresRes.value : []
+  const yystv = yystvRes.status === 'fulfilled' ? yystvRes.value : []
 
-    items.push({
-      id: `arxiv-${items.length}-${idUrl.slice(-10)}`,
-      category: 'arxiv',
-      source: 'arXiv AI',
-      title,
-      summary: summary ? truncateText(summary, 155) : undefined,
-      url: idUrl.startsWith('http') ? idUrl : `https://arxiv.org/list/cs.AI/recent`,
-      publishedAt: published || undefined,
-      meta: authorsLabel || 'cs.AI / cs.LG / cs.CL',
-      tag: 'PAPER',
-    })
+  // Interleave GCORES and YYStv so both gaming sources appear evenly on page 1
+  const merged: TechFeedItem[] = []
+  const maxLen = Math.max(gcores.length, yystv.length)
+  for (let i = 0; i < maxLen && merged.length < limit; i++) {
+    if (gcores[i] && merged.length < limit) {
+      merged.push({ ...gcores[i]!, id: `game-gcores-${i}` })
+    }
+    if (yystv[i] && merged.length < limit) {
+      merged.push({ ...yystv[i]!, id: `game-yystv-${i}` })
+    }
   }
-  return items
+  return merged
 }
 
 async function loadTechFeed(forceRefresh: boolean): Promise<TechFeedPayload> {
@@ -248,27 +308,42 @@ async function loadTechFeed(forceRefresh: boolean): Promise<TechFeedPayload> {
     return cachedFeed.payload
   }
 
-  const [aiRes, techRes, hnRes, arxivRes] = await Promise.allSettled([
+  const itHomeXml = await fetchItHomeXml().catch(() => null)
+
+  const [aiRes, techRes, autoRes, hnRes, gameRes] = await Promise.allSettled([
     fetchQbitAi(12),
-    fetchItHomeTech(12),
+    fetchItHomeTech(itHomeXml, 12),
+    fetchAutoNews(itHomeXml, 12),
     fetchHackerNews(12),
-    fetchArxivPapers(8),
+    fetchGameNews(12),
   ])
 
   const aiItems = aiRes.status === 'fulfilled' ? aiRes.value : []
   const techItems = techRes.status === 'fulfilled' ? techRes.value : []
+  const autoItems = autoRes.status === 'fulfilled' ? autoRes.value : []
   const hnItems = hnRes.status === 'fulfilled' ? hnRes.value : []
-  const arxivItems = arxivRes.status === 'fulfilled' ? arxivRes.value : []
+  const gameItems = gameRes.status === 'fulfilled' ? gameRes.value : []
+
+  // Interleave categories so "全部情报" page 1 immediately showcases rich photo coverage across tech, auto, game & AI
+  const interleaved: TechFeedItem[] = []
+  const buckets = [techItems, autoItems, gameItems, aiItems, hnItems]
+  const maxLen = Math.max(...buckets.map((b) => b.length))
+  for (let i = 0; i < maxLen; i++) {
+    for (const bucket of buckets) {
+      if (bucket[i]) interleaved.push(bucket[i]!)
+    }
+  }
 
   const payload: TechFeedPayload = {
     updatedAt: new Date().toISOString(),
     sources: [
       { id: 'ai', label: 'AI 前沿', ok: aiItems.length > 0, count: aiItems.length },
       { id: 'tech', label: '科技快讯', ok: techItems.length > 0, count: techItems.length },
+      { id: 'auto', label: '汽车智驾', ok: autoItems.length > 0, count: autoItems.length },
       { id: 'hn', label: 'Hacker News', ok: hnItems.length > 0, count: hnItems.length },
-      { id: 'arxiv', label: 'arXiv 论文', ok: arxivItems.length > 0, count: arxivItems.length },
+      { id: 'game', label: '游戏资讯', ok: gameItems.length > 0, count: gameItems.length },
     ],
-    items: [...aiItems, ...techItems, ...hnItems, ...arxivItems],
+    items: interleaved,
   }
 
   if (payload.items.length > 0) {

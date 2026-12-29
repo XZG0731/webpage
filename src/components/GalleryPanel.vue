@@ -26,6 +26,7 @@ const panelElement = ref<HTMLButtonElement | null>(null)
 const parallaxElement = ref<HTMLSpanElement | null>(null)
 const pointerNormX = ref(0)
 const pointerNormY = ref(0)
+const zoomLevel = ref(1)
 let lastPointer: { x: number; y: number } | null = null
 let lightResizeObserver: ResizeObserver | undefined
 
@@ -156,6 +157,13 @@ function handlePointerLeave(event: PointerEvent) {
   emit('preview', null)
 }
 
+function handleWheel(event: WheelEvent) {
+  if (props.effectTheme !== 'nature') return
+  event.preventDefault()
+  const factor = event.deltaY > 0 ? 1.08 : 0.92
+  zoomLevel.value = Math.max(0.45, Math.min(2.2, zoomLevel.value * factor))
+}
+
 function handleFocus(event: FocusEvent) {
   const panel = event.currentTarget
 
@@ -240,6 +248,7 @@ onBeforeUnmount(() => {
     @pointerenter="handlePointerEnter"
     @pointermove="handlePointerMove"
     @pointerleave="handlePointerLeave"
+    @wheel="handleWheel"
     @focus="handleFocus"
     @blur="handleBlur"
     @keydown="handleKeydown"
@@ -252,6 +261,7 @@ onBeforeUnmount(() => {
           :active="isOpen"
           :pointer-x="pointerNormX"
           :pointer-y="pointerNormY"
+          :zoom="zoomLevel"
         />
       </span>
     </span>
