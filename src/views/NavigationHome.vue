@@ -277,6 +277,13 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="nav-shell">
+      <div class="nav-topbar">
+        <button type="button" class="nav-back" @click="emit('back')">
+          <ArrowLeft :size="16" :stroke-width="1.8" aria-hidden="true" />
+          <span>返回主页</span>
+        </button>
+      </div>
+
       <header class="nav-header">
         <div class="nav-clock-block">
           <p class="nav-date">
@@ -555,10 +562,6 @@ onBeforeUnmount(() => {
       </main>
 
       <footer class="nav-footer">
-        <button type="button" class="nav-back" @click="emit('back')">
-          <ArrowLeft :size="16" :stroke-width="1.8" aria-hidden="true" />
-          返回主页
-        </button>
         <p>Personal launchpad</p>
       </footer>
     </div>
@@ -1535,10 +1538,28 @@ onBeforeUnmount(() => {
   transform: translate(2px, -2px);
 }
 
+.nav-topbar {
+  position: fixed;
+  top: clamp(14px, 2vh, 22px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 1440px;
+  padding: 0 clamp(24px, 4.4vw, 64px);
+  pointer-events: none;
+}
+
+.nav-topbar .nav-back {
+  pointer-events: auto;
+}
+
 .nav-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 20px;
   width: 100%;
   max-width: 1280px;
@@ -1548,29 +1569,35 @@ onBeforeUnmount(() => {
 .nav-back {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 2px;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
+  gap: 0.45rem;
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 224, 255, 0.28);
+  background: rgba(12, 34, 68, 0.55);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #dff7ff;
   font: inherit;
-  font-size: 0.78rem;
+  font-size: 0.875rem;
+  font-weight: 500;
   line-height: 1.4;
   cursor: pointer;
   transition:
-    color 0.3s ease,
-    gap 0.3s ease;
+    border-color 0.2s ease,
+    background 0.2s ease,
+    transform 0.2s ease;
 }
 
 .nav-back:hover {
-  gap: 11px;
-  color: var(--accent);
+  border-color: rgba(125, 249, 255, 0.72);
+  background: rgba(18, 52, 98, 0.82);
+  transform: translateX(-2px);
 }
 
 .nav-back:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 4px;
-  border-radius: 6px;
+  outline: 2px solid rgba(125, 249, 255, 0.85);
+  outline-offset: 3px;
+  border-radius: 999px;
 }
 
 .nav-footer p {

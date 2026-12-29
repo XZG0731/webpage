@@ -576,10 +576,6 @@ onBeforeUnmount(() => {
       </template>
 
       <footer class="history-footer">
-        <button type="button" class="history-back" @click="emit('back')">
-          <ArrowLeft :size="16" :stroke-width="1.9" aria-hidden="true" />
-          <span>返回主页</span>
-        </button>
         <p class="history-footer__note">Cosmic &amp; Human Timeline · Big Bang to Present</p>
       </footer>
     </div>

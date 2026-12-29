@@ -23,6 +23,29 @@ function getGlowSprite(colorKey: string, inner: string, mid: string): HTMLCanvas
   glowSpriteCache.set(colorKey, off)
   return off
 }
+function getBokehSprite(colorKey: string, rgb: [number, number, number]): HTMLCanvasElement {
+  const key = `bokeh-${colorKey}`
+  const cached = glowSpriteCache.get(key)
+  if (cached) return cached
+
+  const size = 96
+  const off = document.createElement('canvas')
+  off.width = size
+  off.height = size
+  const octx = off.getContext('2d')
+  if (octx) {
+    const half = size / 2
+    const g = octx.createRadialGradient(half, half, 0, half, half, half)
+    g.addColorStop(0, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.44)`)
+    g.addColorStop(0.55, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.22)`)
+    g.addColorStop(0.78, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.32)`)
+    g.addColorStop(1, 'rgba(0,0,0,0)')
+    octx.fillStyle = g
+    octx.fillRect(0, 0, size, size)
+  }
+  glowSpriteCache.set(key, off)
+  return off
+}
 </script>
 
 <script setup lang="ts">
@@ -436,6 +459,29 @@ let spCrimson: HTMLCanvasElement
 let spPink: HTMLCanvasElement
 let spViolet: HTMLCanvasElement
 let spBlue: HTMLCanvasElement
+let spPrismGlows: HTMLCanvasElement[] = []
+let spPrismBokeh: HTMLCanvasElement[] = []
+
+const PRISM_RGB: readonly [number, number, number][] = [
+  [59, 130, 246],
+  [236, 72, 153],
+  [34, 211, 238],
+  [168, 85, 247],
+]
+
+interface ConstellationNode {
+  x: number
+  y: number
+  z: number
+  vx: number
+  vy: number
+  vz: number
+  colorIdx: number
+  isHub: boolean
+  size: number
+  phase: number
+}
+let constellationNodes: ConstellationNode[] = []
 
 function ensureSprites() {
   spMint = getGlowSprite('mint', 'rgba(180,255,215,1)', 'rgba(45,212,191,0.38)')
@@ -447,6 +493,8 @@ function ensureSprites() {
   spPink = getGlowSprite('pink', 'rgba(255,165,210,1)', 'rgba(236,72,153,0.36)')
   spViolet = getGlowSprite('violet', 'rgba(210,165,255,1)', 'rgba(139,92,246,0.36)')
   spBlue = getGlowSprite('blue', 'rgba(147,197,253,1)', 'rgba(59,130,246,0.34)')
+  spPrismGlows = [spBlue, spPink, spCyan, spViolet]
+  spPrismBokeh = PRISM_RGB.map((rgb, idx) => getBokehSprite(`prism-${idx}`, [...rgb]))
 }
 
 function prefersReducedMotion() {
@@ -589,6 +637,29 @@ function initSceneData() {
       speed: 0.14 + rng() * 0.32,
       len: 0.08 + rng() * 0.18,
       alpha: 0.24 + rng() * 0.56,
+    })
+  }
+
+  // 3D spherical constellation nodes for Technology (Neon Prism Polyhedron)
+  constellationNodes = []
+  const nodeCount = mobile ? 56 : 128
+  for (let i = 0; i < nodeCount; i++) {
+    const u = rng()
+    const v = rng()
+    const theta = u * Math.PI * 2
+    const phi = Math.acos(2 * v - 1)
+    const r = 0.26 + Math.pow(rng(), 0.72) * 0.74
+    constellationNodes.push({
+      x: r * Math.sin(phi) * Math.cos(theta),
+      y: r * Math.sin(phi) * Math.sin(theta),
+      z: r * Math.cos(phi),
+      vx: (rng() - 0.5) * 0.06,
+      vy: (rng() - 0.5) * 0.06,
+      vz: (rng() - 0.5) * 0.06,
+      colorIdx: Math.floor(rng() * 4),
+      isHub: i < 8,
+      size: i < 8 ? 3.2 : 1.2 + rng() * 1.85,
+      phase: rng() * Math.PI * 2,
     })
   }
 }
@@ -758,6 +829,120 @@ function paintDetailedTower(
   }
 }
 
+function drawParthenonTemple(
+  c: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  offsetX = 0,
+) {
+  const hillY = h * 0.74
+  const templeW = Math.min(w * 0.62, h * 0.72)
+  const tx = w * 0.5 - templeW * 0.5
+  const podiumY = hillY - h * 0.02
+  const colH = Math.min(h * 0.26, templeW * 0.42)
+  const archY = podiumY - colH
+
+  brazierCoords = []
+
+  c.save()
+  if (offsetX !== 0) c.translate(-offsetX, 0)
+
+  // Three-stepped marble crepidoma podium
+  for (let s = 0; s < 3; s++) {
+    const pad = s * 8
+    const sy = podiumY + s * 6
+    const sg = c.createLinearGradient(tx - pad, sy, tx + templeW + pad, sy)
+    sg.addColorStop(0, '#7c5534')
+    sg.addColorStop(0.5, '#b8834d')
+    sg.addColorStop(1, '#3b2414')
+    c.fillStyle = sg
+    c.fillRect(tx - pad, sy, templeW + pad * 2, 6.5)
+    c.fillStyle = 'rgba(255, 222, 155, 0.35)'
+    c.fillRect(tx - pad, sy, templeW + pad * 2, 1.2)
+  }
+
+  // Deep recessed sanctuary cella interior
+  c.fillStyle = '#180d07'
+  c.fillRect(tx + templeW * 0.08, archY, templeW * 0.84, colH)
+
+  // Six fluted Doric marble columns + twin sacred braziers
+  const colCount = 6
+  const colW = Math.max(9, templeW * 0.072)
+  for (let i = 0; i < colCount; i++) {
+    const u = i / (colCount - 1)
+    const cxCol = tx + templeW * 0.06 + u * (templeW * 0.88 - colW)
+    const cg = c.createLinearGradient(cxCol, archY, cxCol + colW, archY)
+    cg.addColorStop(0, '#f3ca86')
+    cg.addColorStop(0.28, '#c58f54')
+    cg.addColorStop(0.68, '#6a4427')
+    cg.addColorStop(1, '#2c190d')
+    c.fillStyle = cg
+    c.fillRect(cxCol, archY + 6, colW, colH - 6)
+
+    c.fillStyle = 'rgba(30, 14, 6, 0.25)'
+    c.fillRect(cxCol + colW * 0.34, archY + 8, 1, colH - 10)
+    c.fillRect(cxCol + colW * 0.64, archY + 8, 1, colH - 10)
+
+    c.fillStyle = '#d6a468'
+    c.fillRect(cxCol - 2.5, archY + 2, colW + 5, 5)
+    c.fillStyle = '#8b5e36'
+    c.fillRect(cxCol - 2, podiumY - 4, colW + 4, 4)
+
+    if (i === 1 || i === 4) {
+      const bx = cxCol + colW * 0.5 + (i === 1 ? templeW * 0.08 : -templeW * 0.08)
+      const by = podiumY - 14
+      c.fillStyle = '#3b2212'
+      c.fillRect(bx - 2, by + 4, 4, 10)
+      c.beginPath()
+      c.arc(bx, by + 3, 6, 0, Math.PI)
+      c.fill()
+      brazierCoords.push({ x: bx, y: by })
+    }
+  }
+
+  // Entablature architrave & frieze
+  const entGrad = c.createLinearGradient(tx, archY - 14, tx, archY + 2)
+  entGrad.addColorStop(0, '#e3b270')
+  entGrad.addColorStop(0.55, '#8f5e34')
+  entGrad.addColorStop(1, '#3d2413')
+  c.fillStyle = entGrad
+  c.fillRect(tx - 6, archY - 12, templeW + 12, 14)
+
+  // Classical triangular marble pediment with golden sunset rim
+  const pedPeak = archY - 12 - Math.min(48, templeW * 0.16)
+  c.beginPath()
+  c.moveTo(tx - 14, archY - 12)
+  c.lineTo(w * 0.5, pedPeak)
+  c.lineTo(tx + templeW + 14, archY - 12)
+  c.closePath()
+  const pedGrad = c.createLinearGradient(w * 0.5, pedPeak, w * 0.5, archY - 12)
+  pedGrad.addColorStop(0, '#c89254')
+  pedGrad.addColorStop(1, '#5a361d')
+  c.fillStyle = pedGrad
+  c.fill()
+  c.strokeStyle = '#f8d290'
+  c.lineWidth = 2
+  c.stroke()
+
+  // Flanking Mediterranean cypress silhouettes
+  const drawCypress = (cxTree: number, baseY: number, th: number) => {
+    c.fillStyle = '#120a05'
+    c.beginPath()
+    c.moveTo(cxTree, baseY - th)
+    c.quadraticCurveTo(cxTree + th * 0.16, baseY - th * 0.35, cxTree + th * 0.11, baseY)
+    c.lineTo(cxTree - th * 0.11, baseY)
+    c.quadraticCurveTo(cxTree - th * 0.16, baseY - th * 0.35, cxTree, baseY - th)
+    c.closePath()
+    c.fill()
+  }
+  drawCypress(tx - 24, podiumY + 14, colH * 0.9)
+  drawCypress(tx - 46, podiumY + 22, colH * 0.65)
+  drawCypress(tx + templeW + 26, podiumY + 16, colH * 0.85)
+  drawCypress(tx + templeW + 48, podiumY + 24, colH * 0.6)
+
+  c.restore()
+}
+
 // ============================================================================
 // OFFSCREEN WIDE-PANORAMA STATIC SCENE BUILDER (runs ONLY on mount / height change!)
 // ============================================================================
@@ -897,211 +1082,15 @@ function buildStaticScene() {
   }
 
   // --------------------------------------------------------------------------
-  // SCENE 2: TECHNOLOGY — Ultra-Detailed Cyber Metropolis Skyline & Cable-Stayed Bay Bridge
+  // SCENE 2: TECHNOLOGY — Deep Prism Radial Space (2D Fallback)
   // --------------------------------------------------------------------------
   if (props.theme === 'technology') {
-    const horizonY = h * 0.72
-    const sky = c.createLinearGradient(0, 0, 0, horizonY)
-    sky.addColorStop(0, '#020612')
-    sky.addColorStop(0.38, '#061530')
-    sky.addColorStop(0.75, '#0d2a5c')
-    sky.addColorStop(1, '#15427d')
-    c.fillStyle = sky
-    c.fillRect(0, 0, w, horizonY)
-
-    // Atmospheric twilight city-haze dome
-    const dome = c.createRadialGradient(w * 0.5, horizonY, 12, w * 0.5, horizonY, Math.max(w, h) * 0.65)
-    dome.addColorStop(0, 'rgba(56, 224, 255, 0.42)')
-    dome.addColorStop(0.4, 'rgba(59, 130, 246, 0.18)')
-    dome.addColorStop(1, 'rgba(0,0,0,0)')
-    c.fillStyle = dome
-    c.fillRect(0, 0, w, horizonY)
-
-    // Soft distant night clouds catching cyan-violet city glow
-    paintCloudBank(c, w * 0.25, h * 0.22, w * 0.22, h * 0.036, 'rgba(96, 185, 255, 0.16)', 'rgba(12, 28, 62, 0.18)')
-    paintCloudBank(c, w * 0.74, h * 0.26, w * 0.24, h * 0.04, 'rgba(129, 140, 248, 0.18)', 'rgba(12, 24, 58, 0.18)')
-
-    // Layer 1: Sparse distant hazy skyline silhouettes (breathing room in the night sky)
-    const distantSpecs: [number, number, number, 'glass' | 'stepped'][] = [
-      [0.1, 0.042, 0.22, 'glass'],
-      [0.24, 0.038, 0.25, 'stepped'],
-      [0.41, 0.04, 0.27, 'glass'],
-      [0.57, 0.042, 0.26, 'stepped'],
-      [0.77, 0.044, 0.23, 'glass'],
-      [0.89, 0.04, 0.19, 'stepped'],
-    ]
-    for (const [dx, dw, dh, dstyle] of distantSpecs) {
-      paintDetailedTower(
-        c,
-        rng,
-        dx * w,
-        horizonY,
-        dw * w,
-        dh * h,
-        dstyle,
-        '#0c264d',
-        '#071836',
-        'rgba(110, 195, 255, 0.26)',
-        'rgba(125, 211, 252, 0.22)',
-        0.3,
-      )
-    }
-
-    // Layer 2: Iconic Hero Landmark Towers in the center
-    // 2a. Central Supertall Diagrid Megatower
-    const heroW = Math.max(46, w * 0.07)
-    const heroH = h * 0.5
-    const heroX = w * 0.5 - heroW * 0.5
-    paintDetailedTower(
-      c,
-      rng,
-      heroX,
-      horizonY,
-      heroW,
-      heroH,
-      'diagrid',
-      '#123466',
-      '#071936',
-      'rgba(135, 238, 255, 0.62)',
-      'rgba(125, 249, 255, 0.65)',
-      1.0,
-    )
-    const spireTop = horizonY - heroH - h * 0.11
-    c.strokeStyle = 'rgba(186, 245, 255, 0.8)'
-    c.lineWidth = 1.8
-    c.beginPath()
-    c.moveTo(w * 0.5 - 4, horizonY - heroH)
-    c.lineTo(w * 0.5 - 4, spireTop)
-    c.moveTo(w * 0.5 + 4, horizonY - heroH)
-    c.lineTo(w * 0.5 + 4, spireTop + 14)
-    c.stroke()
-    beaconCoords.push({ x: w * 0.5 - 4, y: spireTop, phase: 0.4, red: false })
-    beaconCoords.push({ x: w * 0.5 + 4, y: spireTop + 14, phase: 2.1, red: true })
-
-    // 2b. Twin Skybridge Towers (left-center)
-    const twinW = Math.max(30, w * 0.044)
-    const twinH = h * 0.38
-    const twinX1 = w * 0.31 - twinW
-    const twinX2 = w * 0.31 + twinW * 0.55
-    paintDetailedTower(c, rng, twinX1, horizonY, twinW, twinH, 'glass', '#0e2c57', '#061530', 'rgba(125, 232, 255, 0.55)', 'rgba(96, 224, 255, 0.52)', 0.9)
-    paintDetailedTower(c, rng, twinX2, horizonY, twinW, twinH * 0.94, 'glass', '#0e2c57', '#061530', 'rgba(125, 232, 255, 0.55)', 'rgba(96, 224, 255, 0.52)', 0.9)
-    const skywayY = horizonY - twinH * 0.68
-    c.fillStyle = '#081b3b'
-    c.fillRect(twinX1 + twinW - 2, skywayY, twinX2 - (twinX1 + twinW) + 4, 11)
-    c.fillStyle = 'rgba(125, 249, 255, 0.82)'
-    c.fillRect(twinX1 + twinW, skywayY + 4, twinX2 - (twinX1 + twinW), 2.8)
-
-    // 2c. Slanted Futuristic Blade Tower (right-center)
-    const bladeW = Math.max(36, w * 0.056)
-    const bladeH = h * 0.42
-    paintDetailedTower(c, rng, w * 0.65, horizonY, bladeW, bladeH, 'slanted', '#103161', '#061734', 'rgba(147, 235, 255, 0.58)', 'rgba(125, 249, 255, 0.6)', 0.95)
-
-    // Layer 3: Just 3 well-spaced foreground flank towers
-    const flankSpecs: [number, number, number, 'glass' | 'stepped' | 'slanted'][] = [
-      [0.14, 0.048, 0.29, 'stepped'],
-      [0.75, 0.048, 0.3, 'stepped'],
-      [0.85, 0.046, 0.22, 'glass'],
-    ]
-    for (const [fx, fw, fh, fstyle] of flankSpecs) {
-      paintDetailedTower(
-        c,
-        rng,
-        fx * w,
-        horizonY,
-        fw * w,
-        fh * h,
-        fstyle,
-        '#091e3e',
-        '#030c1e',
-        'rgba(145, 238, 255, 0.56)',
-        'rgba(96, 220, 255, 0.44)',
-        0.8,
-      )
-    }
-
-    // Illuminated Cable-Stayed Bay Bridge Highway in foreground
-    const bridgeDeckY = horizonY - h * 0.032
-    const pylon1X = w * 0.28
-    const pylon2X = w * 0.72
-    const pylonTopY = horizonY - h * 0.165
-    c.strokeStyle = 'rgba(165, 235, 255, 0.6)'
-    c.lineWidth = 2.6
-    c.beginPath()
-    c.moveTo(pylon1X, horizonY)
-    c.lineTo(pylon1X, pylonTopY)
-    c.moveTo(pylon2X, horizonY)
-    c.lineTo(pylon2X, pylonTopY)
-    c.stroke()
-    c.strokeStyle = 'rgba(125, 224, 255, 0.26)'
-    c.lineWidth = 0.9
-    for (let k = 1; k <= 6; k++) {
-      const span = k * w * 0.026
-      c.beginPath()
-      c.moveTo(pylon1X, pylonTopY + k * 5)
-      c.lineTo(pylon1X - span, bridgeDeckY)
-      c.moveTo(pylon1X, pylonTopY + k * 5)
-      c.lineTo(pylon1X + span, bridgeDeckY)
-      c.moveTo(pylon2X, pylonTopY + k * 5)
-      c.lineTo(pylon2X - span, bridgeDeckY)
-      c.moveTo(pylon2X, pylonTopY + k * 5)
-      c.lineTo(pylon2X + span, bridgeDeckY)
-      c.stroke()
-    }
-    // Solid dark highway deck + illuminated twin guardrails & dashed center lane
-    c.strokeStyle = '#071326'
-    c.lineWidth = 10
-    c.beginPath()
-    c.moveTo(0, bridgeDeckY + 5)
-    c.quadraticCurveTo(w * 0.5, bridgeDeckY - 6, w, bridgeDeckY + 5)
-    c.stroke()
-
-    c.strokeStyle = 'rgba(125, 235, 255, 0.52)'
-    c.lineWidth = 1.4
-    c.beginPath()
-    c.moveTo(0, bridgeDeckY + 0.5)
-    c.quadraticCurveTo(w * 0.5, bridgeDeckY - 10.5, w, bridgeDeckY + 0.5)
-    c.stroke()
-
-    c.strokeStyle = 'rgba(96, 185, 255, 0.35)'
-    c.lineWidth = 1.2
-    c.beginPath()
-    c.moveTo(0, bridgeDeckY + 9.5)
-    c.quadraticCurveTo(w * 0.5, bridgeDeckY - 1.5, w, bridgeDeckY + 9.5)
-    c.stroke()
-
-    c.save()
-    c.setLineDash([8, 10])
-    c.strokeStyle = 'rgba(255, 230, 165, 0.28)'
-    c.lineWidth = 1
-    c.beginPath()
-    c.moveTo(0, bridgeDeckY + 5)
-    c.quadraticCurveTo(w * 0.5, bridgeDeckY - 6, w, bridgeDeckY + 5)
-    c.stroke()
-    c.restore()
-
-    // Reflective dark bay water below horizonY
-    const bay = c.createLinearGradient(0, horizonY, 0, h)
-    bay.addColorStop(0, '#0a264d')
-    bay.addColorStop(0.38, '#04142c')
-    bay.addColorStop(1, '#010612')
-    c.fillStyle = bay
-    c.fillRect(0, horizonY, w, h - horizonY)
-
-    // Vertical smeared neon reflections of the skyline in the bay water
-    for (let i = 0; i < 48; i++) {
-      const rx = rng() * w
-      const rw = 4 + rng() * 18
-      const rh = (0.06 + rng() * 0.22) * h
-      const refGrad = c.createLinearGradient(rx, horizonY, rx, horizonY + rh)
-      const col = rng() > 0.72 ? 'rgba(255, 210, 130,' : rng() > 0.32 ? 'rgba(56, 224, 255,' : 'rgba(129, 140, 248,'
-      refGrad.addColorStop(0, `${col} 0.34)`)
-      refGrad.addColorStop(1, `${col} 0)`)
-      c.fillStyle = refGrad
-      c.fillRect(rx, horizonY + 1, rw, rh)
-    }
-
-    c.fillStyle = 'rgba(186, 245, 255, 0.56)'
-    c.fillRect(0, horizonY, w, 1.5)
+    const bgGrad = c.createRadialGradient(w * 0.5, h * 0.5, 0, w * 0.5, h * 0.5, Math.max(w, h) * 0.75)
+    bgGrad.addColorStop(0, '#0e0b22')
+    bgGrad.addColorStop(0.55, '#070a1c')
+    bgGrad.addColorStop(1, '#04050b')
+    c.fillStyle = bgGrad
+    c.fillRect(0, 0, w, h)
     return
   }
 
@@ -1227,98 +1216,7 @@ function buildStaticScene() {
     c.closePath()
     c.fill()
 
-    const templeW = Math.min(w * 0.62, h * 0.72)
-    const tx = w * 0.5 - templeW * 0.5
-    const podiumY = hillY - h * 0.02
-    const colH = Math.min(h * 0.26, templeW * 0.42)
-    const archY = podiumY - colH
-
-    for (let s = 0; s < 3; s++) {
-      const pad = s * 8
-      const sy = podiumY + s * 6
-      const sg = c.createLinearGradient(tx - pad, sy, tx + templeW + pad, sy)
-      sg.addColorStop(0, '#7c5534')
-      sg.addColorStop(0.5, '#b8834d')
-      sg.addColorStop(1, '#3b2414')
-      c.fillStyle = sg
-      c.fillRect(tx - pad, sy, templeW + pad * 2, 6.5)
-      c.fillStyle = 'rgba(255, 222, 155, 0.35)'
-      c.fillRect(tx - pad, sy, templeW + pad * 2, 1.2)
-    }
-
-    c.fillStyle = '#180d07'
-    c.fillRect(tx + templeW * 0.08, archY, templeW * 0.84, colH)
-
-    const colCount = 6
-    const colW = Math.max(9, templeW * 0.072)
-    for (let i = 0; i < colCount; i++) {
-      const u = i / (colCount - 1)
-      const cxCol = tx + templeW * 0.06 + u * (templeW * 0.88 - colW)
-      const cg = c.createLinearGradient(cxCol, archY, cxCol + colW, archY)
-      cg.addColorStop(0, '#f3ca86')
-      cg.addColorStop(0.28, '#c58f54')
-      cg.addColorStop(0.68, '#6a4427')
-      cg.addColorStop(1, '#2c190d')
-      c.fillStyle = cg
-      c.fillRect(cxCol, archY + 6, colW, colH - 6)
-
-      c.fillStyle = 'rgba(30, 14, 6, 0.25)'
-      c.fillRect(cxCol + colW * 0.34, archY + 8, 1, colH - 10)
-      c.fillRect(cxCol + colW * 0.64, archY + 8, 1, colH - 10)
-
-      c.fillStyle = '#d6a468'
-      c.fillRect(cxCol - 2.5, archY + 2, colW + 5, 5)
-      c.fillStyle = '#8b5e36'
-      c.fillRect(cxCol - 2, podiumY - 4, colW + 4, 4)
-
-      if (i === 1 || i === 4) {
-        const bx = cxCol + colW * 0.5 + (i === 1 ? templeW * 0.08 : -templeW * 0.08)
-        const by = podiumY - 14
-        c.fillStyle = '#3b2212'
-        c.fillRect(bx - 2, by + 4, 4, 10)
-        c.beginPath()
-        c.arc(bx, by + 3, 6, 0, Math.PI)
-        c.fill()
-        brazierCoords.push({ x: bx, y: by })
-      }
-    }
-
-    const entGrad = c.createLinearGradient(tx, archY - 14, tx, archY + 2)
-    entGrad.addColorStop(0, '#e3b270')
-    entGrad.addColorStop(0.55, '#8f5e34')
-    entGrad.addColorStop(1, '#3d2413')
-    c.fillStyle = entGrad
-    c.fillRect(tx - 6, archY - 12, templeW + 12, 14)
-
-    const pedPeak = archY - 12 - Math.min(48, templeW * 0.16)
-    c.beginPath()
-    c.moveTo(tx - 14, archY - 12)
-    c.lineTo(w * 0.5, pedPeak)
-    c.lineTo(tx + templeW + 14, archY - 12)
-    c.closePath()
-    const pedGrad = c.createLinearGradient(w * 0.5, pedPeak, w * 0.5, archY - 12)
-    pedGrad.addColorStop(0, '#c89254')
-    pedGrad.addColorStop(1, '#5a361d')
-    c.fillStyle = pedGrad
-    c.fill()
-    c.strokeStyle = '#f8d290'
-    c.lineWidth = 2
-    c.stroke()
-
-    const drawCypress = (cxTree: number, baseY: number, th: number) => {
-      c.fillStyle = '#120a05'
-      c.beginPath()
-      c.moveTo(cxTree, baseY - th)
-      c.quadraticCurveTo(cxTree + th * 0.16, baseY - th * 0.35, cxTree + th * 0.11, baseY)
-      c.lineTo(cxTree - th * 0.11, baseY)
-      c.quadraticCurveTo(cxTree - th * 0.16, baseY - th * 0.35, cxTree, baseY - th)
-      c.closePath()
-      c.fill()
-    }
-    drawCypress(tx - 24, podiumY + 14, colH * 0.9)
-    drawCypress(tx - 46, podiumY + 22, colH * 0.65)
-    drawCypress(tx + templeW + 26, podiumY + 16, colH * 0.85)
-    drawCypress(tx + templeW + 48, podiumY + 24, colH * 0.6)
+    drawParthenonTemple(c, w, h, 0)
     return
   }
 
@@ -1561,230 +1459,613 @@ function renderNatureLive(c: CanvasRenderingContext2D, w: number, h: number, t: 
   c.restore()
 }
 
-function renderTechnologyLive(c: CanvasRenderingContext2D, w: number, h: number, t: number, offsetX: number) {
-  const horizonY = h * 0.72
-  const px = smoothPx * 14
-  const py = smoothPy * 10
+function drawParticleManipulatorArm(
+  c: CanvasRenderingContext2D,
+  baseX: number,
+  baseY: number,
+  targetX: number,
+  targetY: number,
+  coreX: number,
+  coreY: number,
+  l1: number,
+  l2: number,
+  bendSign: -1 | 1,
+  scale: number,
+  t: number,
+  glow: number,
+  isPink: boolean,
+) {
+  // Exact 2-bone Inverse Kinematics so the robotic arm tracks the particle surface smoothly
+  const dx = targetX - baseX
+  const dy = targetY - baseY
+  const rawDist = Math.hypot(dx, dy) || 1
+  const minDist = Math.abs(l1 - l2) + 4
+  const maxDist = l1 + l2 - 3
+  const d = Math.max(minDist, Math.min(maxDist, rawDist))
+
+  const baseAngle = Math.atan2(dy, dx)
+  const cosA = Math.max(-1, Math.min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)))
+  const elbowAngle = baseAngle + bendSign * Math.acos(cosA)
+
+  const elbowX = baseX + Math.cos(elbowAngle) * l1
+  const elbowY = baseY + Math.sin(elbowAngle) * l1
+  const wristX = baseX + (dx / rawDist) * d
+  const wristY = baseY + (dy / rawDist) * d
+
+  const accentHex = isPink ? '#f472b6' : '#22d3ee'
+  const accentSoft = isPink ? 'rgba(236, 72, 153, 0.65)' : 'rgba(34, 211, 238, 0.68)'
+  const accentDim = isPink ? 'rgba(236, 72, 153, 0.28)' : 'rgba(34, 211, 238, 0.28)'
+  const accentSprite = isPink ? spPink : spCyan
+
+  const drawLink = (
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    w0: number,
+    w1: number,
+    isUpper: boolean,
+  ) => {
+    const ang = Math.atan2(y1 - y0, x1 - x0)
+    const len = Math.hypot(x1 - x0, y1 - y0)
+    const strutSide = bendSign
+
+    c.save()
+    c.translate(x0, y0)
+    c.rotate(ang)
+
+    // 1. Flexible braided power cable arching subtly along inner side
+    c.globalCompositeOperation = 'source-over'
+    const cableSide = -strutSide
+    const cableSag = (isUpper ? 14 : 10) * scale
+    c.strokeStyle = 'rgba(14, 24, 48, 0.92)'
+    c.lineWidth = 2.6 * scale
+    c.beginPath()
+    c.moveTo(len * 0.08, cableSide * w0 * 0.42)
+    c.quadraticCurveTo(len * 0.5, cableSide * (w0 * 0.55 + cableSag), len * 0.92, cableSide * w1 * 0.42)
+    c.stroke()
+    c.strokeStyle = accentDim
+    c.lineWidth = 0.9 * scale
+    c.setLineDash([3 * scale, 3 * scale])
+    c.stroke()
+    c.setLineDash([])
+
+    // 2. Dual-stage telescoping hydraulic actuator (dark cylinder + bright chrome piston rod)
+    const hStart = len * 0.12
+    const hMid = len * 0.52
+    const hEnd = len * 0.84
+    const hy0 = strutSide * (w0 * 0.72)
+    const hy1 = strutSide * (w1 * 0.76)
+    const hyMid = hy0 + (hy1 - hy0) * ((hMid - hStart) / (hEnd - hStart))
+    // Mounting clevis brackets
+    c.strokeStyle = 'rgba(148, 197, 255, 0.52)'
+    c.lineWidth = 1.1 * scale
+    c.beginPath()
+    c.moveTo(hStart, strutSide * w0 * 0.45)
+    c.lineTo(hStart, hy0)
+    c.moveTo(hEnd, strutSide * w1 * 0.45)
+    c.lineTo(hEnd, hy1)
+    c.stroke()
+    // Thick outer hydraulic cylinder sleeve
+    c.strokeStyle = '#132242'
+    c.lineWidth = 3.6 * scale
+    c.lineCap = 'butt'
+    c.beginPath()
+    c.moveTo(hStart, hy0)
+    c.lineTo(hMid, hyMid)
+    c.stroke()
+    c.strokeStyle = 'rgba(125, 211, 252, 0.48)'
+    c.lineWidth = 0.9 * scale
+    c.beginPath()
+    c.moveTo(hStart, hy0 - strutSide * 1.4 * scale)
+    c.lineTo(hMid, hyMid - strutSide * 1.4 * scale)
+    c.stroke()
+    // Chrome telescoping inner piston rod
+    c.strokeStyle = 'rgba(224, 242, 254, 0.78)'
+    c.lineWidth = 1.5 * scale
+    c.beginPath()
+    c.moveTo(hMid, hyMid)
+    c.lineTo(hEnd, hy1)
+    c.stroke()
+
+    // 3. Hard-surface beveled titanium outer armor chassis
+    const chamfer = Math.min(8 * scale, len * 0.1)
+    const chassisGrad = c.createLinearGradient(0, -w0 * 0.55, 0, w0 * 0.55)
+    chassisGrad.addColorStop(0, 'rgba(42, 64, 112, 0.94)')
+    chassisGrad.addColorStop(0.28, 'rgba(18, 30, 60, 0.95)')
+    chassisGrad.addColorStop(0.72, 'rgba(7, 13, 28, 0.96)')
+    chassisGrad.addColorStop(1, 'rgba(24, 40, 76, 0.92)')
+
+    c.fillStyle = chassisGrad
+    c.strokeStyle = 'rgba(148, 216, 255, 0.55)'
+    c.lineWidth = 1.05
+    c.beginPath()
+    c.moveTo(chamfer, -w0 * 0.5)
+    c.lineTo(len - chamfer, -w1 * 0.5)
+    c.lineTo(len, -w1 * 0.28)
+    c.lineTo(len, w1 * 0.28)
+    c.lineTo(len - chamfer, w1 * 0.5)
+    c.lineTo(chamfer, w0 * 0.5)
+    c.lineTo(0, w0 * 0.28)
+    c.lineTo(0, -w0 * 0.28)
+    c.closePath()
+    c.fill()
+    c.stroke()
+
+    // Specular metallic top highlight ridge
+    c.strokeStyle = 'rgba(224, 247, 255, 0.45)'
+    c.lineWidth = 0.8
+    c.beginPath()
+    c.moveTo(chamfer + 2, -w0 * 0.46)
+    c.lineTo(len - chamfer - 2, -w1 * 0.46)
+    c.stroke()
+
+    // 4. Machined weight-reduction truss slots & armor panel seams
+    const slotCount = isUpper ? 3 : 2
+    for (let s = 0; s < slotCount; s++) {
+      const u0 = 0.2 + s * (0.56 / slotCount)
+      const u1 = u0 + (0.36 / slotCount)
+      const sx0 = len * u0
+      const sx1 = len * u1
+      const sw = (w0 + (w1 - w0) * ((u0 + u1) * 0.5)) * 0.24
+      c.fillStyle = 'rgba(3, 7, 18, 0.85)'
+      c.strokeStyle = 'rgba(125, 211, 252, 0.28)'
+      c.lineWidth = 0.7
+      c.beginPath()
+      c.rect(sx0, -sw * 0.5, sx1 - sx0, sw)
+      c.fill()
+      c.stroke()
+    }
+
+    // Panel seam lines & micro-rivets near both ends
+    c.strokeStyle = 'rgba(186, 230, 253, 0.32)'
+    c.lineWidth = 0.75
+    for (const seamU of [0.16, 0.84]) {
+      const sx = len * seamU
+      const sw = (w0 + (w1 - w0) * seamU) * 0.44
+      c.beginPath()
+      c.moveTo(sx, -sw)
+      c.lineTo(sx, sw)
+      c.stroke()
+      c.fillStyle = 'rgba(186, 230, 253, 0.65)'
+      c.beginPath()
+      c.arc(sx + (seamU < 0.5 ? -3 * scale : 3 * scale), -sw * 0.62, 0.9 * scale, 0, Math.PI * 2)
+      c.arc(sx + (seamU < 0.5 ? -3 * scale : 3 * scale), sw * 0.62, 0.9 * scale, 0, Math.PI * 2)
+      c.fill()
+    }
+
+    // 5. Glowing fiber-optic telemetry bus + dual high-speed data packets
+    c.globalCompositeOperation = 'lighter'
+    c.strokeStyle = accentSoft
+    c.lineWidth = 1.2
+    c.globalAlpha = 0.58 * glow
+    c.beginPath()
+    c.moveTo(len * 0.14, 0)
+    c.lineTo(len * 0.86, 0)
+    c.stroke()
+
+    for (let pkt = 0; pkt < 2; pkt++) {
+      const pulseU = (t * (isUpper ? 0.85 : 1.15) + pkt * 0.5 + (isPink ? 0.25 : 0)) % 1
+      const px = len * (0.14 + pulseU * 0.72)
+      stampGlow(c, accentSprite, px, 0, 4.2 * scale, 0.78 * glow)
+    }
+
+    c.restore()
+  }
+
+  const drawJoint = (jx: number, jy: number, jr: number, isBase = false) => {
+    c.save()
+    c.translate(jx, jy)
+
+    // Outer hexagonal/circular machined housing flange
+    c.globalCompositeOperation = 'source-over'
+    const flangeGrad = c.createRadialGradient(-jr * 0.25, -jr * 0.25, 1, 0, 0, jr * 1.18)
+    flangeGrad.addColorStop(0, '#2a4170')
+    flangeGrad.addColorStop(0.65, '#0b142b')
+    flangeGrad.addColorStop(1, '#050914')
+    c.fillStyle = flangeGrad
+    c.strokeStyle = 'rgba(148, 216, 255, 0.62)'
+    c.lineWidth = 1.2
+    c.beginPath()
+    c.arc(0, 0, jr * (isBase ? 1.24 : 1.08), 0, Math.PI * 2)
+    c.fill()
+    c.stroke()
+
+    // Perimeter precision bolts
+    const boltCount = isBase ? 6 : 4
+    const boltR = jr * (isBase ? 0.98 : 0.84)
+    c.fillStyle = 'rgba(203, 232, 255, 0.72)'
+    for (let b = 0; b < boltCount; b++) {
+      const ba = (b / boltCount) * Math.PI * 2 + (isBase ? 0 : Math.PI / 4)
+      c.beginPath()
+      c.arc(Math.cos(ba) * boltR, Math.sin(ba) * boltR, Math.max(0.85, 1.05 * scale), 0, Math.PI * 2)
+      c.fill()
+    }
+
+    // Recessed dark stator cavity
+    c.fillStyle = '#040814'
+    c.strokeStyle = accentHex
+    c.lineWidth = 1.25
+    c.beginPath()
+    c.arc(0, 0, jr * 0.68, 0, Math.PI * 2)
+    c.fill()
+    c.stroke()
+
+    // Counter-rotating encoder LED arcs inside joint
+    c.globalCompositeOperation = 'lighter'
+    c.strokeStyle = accentHex
+    c.lineWidth = 1.15
+    c.globalAlpha = 0.8 * glow
+    const rotA = t * 1.85 * bendSign
+    c.beginPath()
+    c.arc(0, 0, jr * 0.48, rotA, rotA + Math.PI * 0.85)
+    c.stroke()
+    c.beginPath()
+    c.arc(0, 0, jr * 0.48, rotA + Math.PI, rotA + Math.PI * 1.85)
+    c.stroke()
+
+    // Metallic center bearing cap + soft core glow
+    c.globalCompositeOperation = 'source-over'
+    c.fillStyle = '#cbd5e1'
+    c.beginPath()
+    c.arc(0, 0, jr * 0.2, 0, Math.PI * 2)
+    c.fill()
+
+    c.globalCompositeOperation = 'lighter'
+    stampGlow(c, accentSprite, 0, 0, jr * 1.85, 0.38 * glow)
+    c.restore()
+  }
+
+  c.save()
+
+  // Upper & lower hard-surface articulated limbs
+  drawLink(baseX, baseY, elbowX, elbowY, 13.5 * scale, 9.6 * scale, true)
+  drawLink(elbowX, elbowY, wristX, wristY, 9.2 * scale, 6.2 * scale, false)
+
+  // Precision 3-stage wrist gimbal + double-jointed caliper pincers + optical emitter
+  const aimAngle = Math.atan2(coreY - wristY, coreX - wristX)
+  const clawLen = 19 * scale
+  const grip = 0.32 + 0.08 * Math.sin(t * 2.2 + bendSign)
+
+  c.save()
+  c.translate(wristX, wristY)
+  c.rotate(aimAngle)
+
+  // Wrist rotating collar & laser emitter barrel
+  c.globalCompositeOperation = 'source-over'
+  c.fillStyle = '#0e1b38'
+  c.strokeStyle = 'rgba(148, 216, 255, 0.65)'
+  c.lineWidth = 1.05
+  c.beginPath()
+  c.rect(2 * scale, -4.4 * scale, 6.5 * scale, 8.8 * scale)
+  c.fill()
+  c.stroke()
+
+  // Central micro optical lens barrel
+  c.fillStyle = '#061024'
+  c.strokeStyle = accentHex
+  c.lineWidth = 1.0
+  c.beginPath()
+  c.rect(8.5 * scale, -2.2 * scale, 5.5 * scale, 4.4 * scale)
+  c.fill()
+  c.stroke()
+
+  // Double-jointed precision mechanical fingers (upper & lower)
+  for (const s of [-1, 1]) {
+    const k1x = 7.5 * scale
+    const k1y = s * 3.8 * scale
+    const k2x = clawLen * 0.62
+    const k2y = s * (8.2 + grip * 5.8) * scale
+    const tipX = clawLen * 1.08
+    const tipY = s * (3.2 + grip * 2.2) * scale
+
+    // Armored finger segments
+    c.globalCompositeOperation = 'source-over'
+    c.strokeStyle = '#1e335c'
+    c.lineWidth = 3.0 * scale
+    c.lineCap = 'round'
+    c.lineJoin = 'round'
+    c.beginPath()
+    c.moveTo(k1x, k1y)
+    c.lineTo(k2x, k2y)
+    c.lineTo(tipX, tipY)
+    c.stroke()
+
+    // Crisp metallic edge highlight on fingers
+    c.globalCompositeOperation = 'lighter'
+    c.strokeStyle = '#bae6fd'
+    c.lineWidth = 1.15 * scale
+    c.globalAlpha = 0.82 * glow
+    c.beginPath()
+    c.moveTo(k1x, k1y)
+    c.lineTo(k2x, k2y)
+    c.lineTo(tipX, tipY)
+    c.stroke()
+
+    // Glowing knuckle joint & electrode claw tip
+    stampGlow(c, accentSprite, k2x, k2y, 3.8 * scale, 0.65 * glow)
+    stampGlow(c, spWhite, tipX, tipY, 3.2 * scale, 0.78 * glow)
+  }
+
+  // Focused containment / manipulation energy beam hitting the particle sphere
+  c.globalCompositeOperation = 'lighter'
+  const distCore = Math.hypot(coreX - wristX, coreY - wristY)
+  const beamStart = 13.5 * scale
+  const contactDist = Math.max(clawLen + 10, distCore * 0.54)
+
+  // Volumetric outer tractor cone
+  const coneGrad = c.createLinearGradient(beamStart, 0, contactDist, 0)
+  coneGrad.addColorStop(0, isPink ? 'rgba(236, 72, 153, 0.28)' : 'rgba(34, 211, 238, 0.28)')
+  coneGrad.addColorStop(0.7, isPink ? 'rgba(168, 85, 247, 0.12)' : 'rgba(59, 130, 246, 0.12)')
+  coneGrad.addColorStop(1, 'rgba(34, 211, 238, 0)')
+  c.fillStyle = coneGrad
+  c.globalAlpha = (0.6 + 0.25 * Math.sin(t * 4.2 + bendSign)) * glow
+  c.beginPath()
+  c.moveTo(beamStart, -1.6 * scale)
+  c.lineTo(contactDist, -8.5 * scale)
+  c.lineTo(contactDist, 8.5 * scale)
+  c.lineTo(beamStart, 1.6 * scale)
+  c.closePath()
+  c.fill()
+
+  // Crisp inner laser core filament
+  const beamGrad = c.createLinearGradient(beamStart, 0, contactDist, 0)
+  beamGrad.addColorStop(0, '#ffffff')
+  beamGrad.addColorStop(0.25, isPink ? 'rgba(244, 114, 182, 0.9)' : 'rgba(56, 232, 255, 0.92)')
+  beamGrad.addColorStop(1, 'rgba(34, 211, 238, 0.12)')
+  c.strokeStyle = beamGrad
+  c.lineWidth = 1.45
+  c.globalAlpha = (0.65 + 0.25 * Math.sin(t * 5.6 + bendSign)) * glow
+  c.beginPath()
+  c.moveTo(beamStart, 0)
+  c.lineTo(contactDist, 0)
+  c.stroke()
+
+  // Traveling focus-calibration rings sliding along the energy beam
+  for (let r = 0; r < 2; r++) {
+    const ru = (t * 0.95 + r * 0.5) % 1
+    const rx = beamStart + ru * (contactDist - beamStart)
+    const rH = (2.2 + ru * 4.5) * scale
+    c.strokeStyle = accentHex
+    c.lineWidth = 0.85
+    c.globalAlpha = Math.sin(ru * Math.PI) * 0.65 * glow
+    c.beginPath()
+    c.ellipse(rx, 0, 1.4 * scale, rH, 0, 0, Math.PI * 2)
+    c.stroke()
+  }
+
+  // Precision holographic target-lock reticle at beam contact point
+  c.save()
+  c.translate(contactDist, 0)
+  c.rotate(t * 1.4 * bendSign)
+  c.strokeStyle = accentHex
+  c.lineWidth = 0.95
+  c.globalAlpha = 0.72 * glow
+  const retR = 6.2 * scale
+  for (let q = 0; q < 4; q++) {
+    const qa = q * Math.PI * 0.5
+    c.beginPath()
+    c.arc(0, 0, retR, qa + 0.24, qa + Math.PI * 0.5 - 0.24)
+    c.stroke()
+    c.beginPath()
+    c.moveTo(Math.cos(qa) * (retR - 2.2 * scale), Math.sin(qa) * (retR - 2.2 * scale))
+    c.lineTo(Math.cos(qa) * (retR + 2.4 * scale), Math.sin(qa) * (retR + 2.4 * scale))
+    c.stroke()
+  }
+  stampGlow(c, accentSprite, 0, 0, 10.5 * scale, 0.78 * glow)
+  stampGlow(c, spWhite, 0, 0, 4.2 * scale, 0.85 * glow)
+  c.restore()
+
+  c.restore()
+
+  // Precision multi-ring servo joints drawn cleanly on top
+  drawJoint(baseX, baseY, 9.6 * scale, true)
+  drawJoint(elbowX, elbowY, 7.6 * scale, false)
+  drawJoint(wristX, wristY, 5.4 * scale, false)
+
+  c.restore()
+}
+
+function renderTechnologyTechOverlay(
+  c: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  t: number,
+  offsetX: number,
+) {
+  const mobile = isMobileDevice()
+  const cx = sceneW * 0.5 - offsetX + smoothPx * 18
+  const cy = h * 0.48 + smoothPy * 14
+  const minDim = Math.min(sceneW, h)
+  const spread = minDim * 0.39
+  const fov = minDim * 0.94
+  const glow = 0.78 + energy * 0.52
+
+  // Smooth 3D rotation + interactive pointer tilt
+  const rotY = t * 0.18 + smoothPx * 0.85
+  const rotX = Math.sin(t * 0.26) * 0.24 + smoothPy * 0.62
+  const cosY = Math.cos(rotY)
+  const sinY = Math.sin(rotY)
+  const cosX = Math.cos(rotX)
+  const sinX = Math.sin(rotX)
+
   c.save()
   c.globalCompositeOperation = 'lighter'
 
-  // 1. 3D Projected Holographic Orbital Core hovering above the central megatower
-  const holoX = sceneW * 0.5 - offsetX + px * 0.28
-  const holoY = h * 0.19 + py * 0.2
-  const holoR = Math.min(sceneW, h) * 0.088
-  if (holoX > -holoR * 2.5 && holoX < w + holoR * 2.5) {
-    stampGlow(c, spCyan, holoX, holoY, holoR * 2.1, 0.16 + energy * 0.16)
-    stampGlow(c, spViolet, holoX, holoY, holoR * 1.3, 0.14 + energy * 0.12)
-
-    // Dual tilted 3D orbital rings
+  // 1. Delicate Silk-Flowing Astrolabe Rings framing the 3D Crystal Constellation
+  c.save()
+  c.translate(cx, cy)
+  for (let rIdx = 0; rIdx < 2; rIdx++) {
     c.save()
-    c.translate(holoX, holoY)
-    for (let ring = 0; ring < 2; ring++) {
-      c.save()
-      c.rotate((ring === 0 ? 0.38 : -0.52) + Math.sin(t * 0.5 + ring) * 0.12)
-      c.scale(1, ring === 0 ? 0.34 : 0.42)
-      c.strokeStyle = ring === 0 ? '#7df9ff' : '#c084fc'
-      c.lineWidth = 1.4
-      c.globalAlpha = 0.32 + energy * 0.26
-      c.beginPath()
-      c.arc(0, 0, holoR * (1.35 + ring * 0.22), 0, Math.PI * 2)
-      c.stroke()
-      // Orbiting data satellite dot
-      const satA = t * (ring === 0 ? 1.5 : -1.1) + ring * 2.2
-      const sx = Math.cos(satA) * holoR * (1.35 + ring * 0.22)
-      const sy = Math.sin(satA) * holoR * (1.35 + ring * 0.22)
-      stampGlow(c, ring === 0 ? spCyan : spPink, sx, sy, 6.5, 0.9)
-      c.restore()
-    }
+    c.rotate((rIdx === 0 ? 0.34 : -0.48) + t * (rIdx === 0 ? 0.06 : -0.045))
+    c.scale(1, rIdx === 0 ? 0.38 : 0.46)
+    c.strokeStyle = rIdx === 0 ? 'rgba(34, 211, 238, 0.26)' : 'rgba(168, 85, 247, 0.24)'
+    c.lineWidth = 0.9
+    if (rIdx === 1) c.setLineDash([4, 9])
+    c.beginPath()
+    c.arc(0, 0, spread * (1.06 + rIdx * 0.12), 0, Math.PI * 2)
+    c.stroke()
+    c.setLineDash([])
+    c.restore()
+  }
+  c.restore()
 
-    // 3D Fibonacci-projected wireframe sphere with dynamic neighbor links & depth sorting
-    const rotY = t * 0.68 + smoothPx * 1.1
-    const rotX = 0.3 + smoothPy * 0.85
-    const cosY = Math.cos(rotY), sinY = Math.sin(rotY)
-    const cosX = Math.cos(rotX), sinX = Math.sin(rotX)
-    const nodeCount = isMobileDevice() ? 24 : 56
-    const projNodes: { sx: number; sy: number; z: number; depth: number; pink: boolean }[] = []
-    for (let i = 0; i < nodeCount; i++) {
-      const phi = Math.acos(1 - (2 * (i + 0.5)) / nodeCount)
-      const theta = Math.PI * (1 + Math.sqrt(5)) * i
-      const pulseR = holoR * (0.76 + 0.05 * Math.sin(t * 2.4 + phi * 3))
-      const x0 = Math.sin(phi) * Math.cos(theta) * pulseR
-      const y0 = Math.cos(phi) * pulseR
-      const z0 = Math.sin(phi) * Math.sin(theta) * pulseR
-      const x1 = x0 * cosY - z0 * sinY
-      const z1 = x0 * sinY + z0 * cosY
-      const y2 = y0 * cosX - z1 * sinX
-      const z2 = y0 * sinX + z1 * cosX
-      const depth = Math.max(0.1, Math.min(1, 0.5 + 0.5 * (z2 / holoR)))
-      projNodes.push({ sx: x1, sy: y2, z: z2, depth, pink: i % 3 === 0 })
-    }
+  // 2. Project all 3D constellation nodes with gentle organic drift
+  const proj: {
+    n: ConstellationNode
+    sx: number
+    sy: number
+    z: number
+    depth: number
+    neighbors: number[]
+  }[] = []
 
-    // Dynamic glowing wireframe links between nearby front-hemisphere nodes
-    c.lineWidth = 0.7
-    const maxLinkD2 = holoR * holoR * 0.24
-    for (let i = 0; i < projNodes.length; i++) {
-      const a = projNodes[i]!
-      if (a.z < -holoR * 0.25) continue
-      for (let j = i + 1; j < projNodes.length; j++) {
-        const b = projNodes[j]!
-        const dx = a.sx - b.sx
-        const dy = a.sy - b.sy
-        const d2 = dx * dx + dy * dy
-        if (d2 < maxLinkD2) {
-          c.strokeStyle = a.pink ? '#e879f9' : '#7df9ff'
-          c.globalAlpha = (1 - d2 / maxLinkD2) * a.depth * (0.34 + energy * 0.34)
-          c.beginPath()
-          c.moveTo(a.sx, a.sy)
-          c.lineTo(b.sx, b.sy)
-          c.stroke()
+  for (let i = 0; i < constellationNodes.length; i++) {
+    const n = constellationNodes[i]!
+    const driftX = n.x * spread + Math.sin(t * 0.55 + n.phase) * 14 * n.vx * 18
+    const driftY = n.y * spread + Math.cos(t * 0.48 + n.phase * 1.3) * 14 * n.vy * 18
+    const driftZ = n.z * spread + Math.sin(t * 0.42 + n.phase * 0.7) * 14 * n.vz * 18
+
+    const x1 = driftX * cosY - driftZ * sinY
+    const z1 = driftX * sinY + driftZ * cosY
+    const y2 = driftY * cosX - z1 * sinX
+    const z2 = driftY * sinX + z1 * cosX
+
+    const depth = fov / (fov + z2 + spread * 0.95)
+    const sx = cx + x1 * depth
+    const sy = cy + y2 * depth
+    proj.push({ n, sx, sy, z: z2, depth, neighbors: [] })
+  }
+
+  // Z-sort back to front for true depth layering
+  proj.sort((a, b) => b.z - a.z)
+
+  const linkDist = Math.min(132, Math.max(76, minDim * 0.19))
+
+  // 3. Luminous Neon Constellation Connections & Neighbor Graph
+  for (let i = 0; i < proj.length; i++) {
+    const a = proj[i]!
+    if (a.sx < -linkDist || a.sx > w + linkDist) continue
+    for (let j = i + 1; j < proj.length; j++) {
+      const b = proj[j]!
+      const dx = a.sx - b.sx
+      const dy = a.sy - b.sy
+      const d = Math.hypot(dx, dy)
+      if (d < linkDist) {
+        const alpha = (1 - d / linkDist) * 0.36 * Math.min(a.depth, b.depth) * glow
+        const rgb = PRISM_RGB[a.n.colorIdx]!
+        c.beginPath()
+        c.moveTo(a.sx, a.sy)
+        c.lineTo(b.sx, b.sy)
+        c.strokeStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`
+        c.lineWidth = 0.72
+        c.stroke()
+
+        if (a.neighbors.length < 4 && b.neighbors.length < 4) {
+          a.neighbors.push(j)
         }
       }
     }
+  }
 
-    for (let i = 0; i < projNodes.length; i++) {
-      const p = projNodes[i]!
-      c.fillStyle = p.pink ? '#f0abfc' : '#7df9ff'
-      c.globalAlpha = (0.25 + p.depth * 0.72) * (0.68 + energy * 0.32)
-      c.beginPath()
-      c.arc(p.sx, p.sy, 1.0 + p.depth * 1.65, 0, Math.PI * 2)
-      c.fill()
+  // 4. Translucent Refracting Glass Polyhedron Facets (Crystal Mesh)
+  if (!mobile) {
+    for (let i = 0; i < proj.length; i++) {
+      const a = proj[i]!
+      if (a.neighbors.length < 2) continue
+      for (let k = 0; k < a.neighbors.length - 1; k++) {
+        const b = proj[a.neighbors[k]!]!
+        const dNode = proj[a.neighbors[k + 1]!]!
+        if (Math.hypot(b.sx - dNode.sx, b.sy - dNode.sy) < linkDist * 1.12) {
+          const rgb = PRISM_RGB[a.n.colorIdx]!
+          c.beginPath()
+          c.moveTo(a.sx, a.sy)
+          c.lineTo(b.sx, b.sy)
+          c.lineTo(dNode.sx, dNode.sy)
+          c.closePath()
+          c.fillStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${0.038 * glow})`
+          c.fill()
+        }
+      }
     }
-    c.restore()
   }
 
-  // 2. Subtle periodic holographic skyline scanline sweeping upward
-  const scanPhase = (t * 0.16) % 1
-  if (scanPhase < 0.65) {
-    const scanY = horizonY - (scanPhase / 0.65) * horizonY * 0.92
-    const fade = Math.sin((scanPhase / 0.65) * Math.PI)
-    c.strokeStyle = '#38bdf8'
-    c.lineWidth = 1.2
-    c.globalAlpha = fade * (0.16 + energy * 0.14)
+  // 5. Depth-of-Field Bokeh (far) & Crisp Glow Core (near) + Hero Hub Orbital Rings
+  for (let i = 0; i < proj.length; i++) {
+    const p = proj[i]!
+    if (p.sx < -48 || p.sx > w + 48) continue
+    const isFar = p.depth < 0.72
+    const sprite = isFar
+      ? (spPrismBokeh[p.n.colorIdx] ?? spCyan)
+      : (spPrismGlows[p.n.colorIdx] ?? spCyan)
+    const sz = p.n.size * p.depth * (p.n.isHub ? 14.5 : 9.8)
+
+    c.globalAlpha = Math.min(0.96, (0.34 + p.depth * 0.56) * glow)
+    c.drawImage(sprite, p.sx - sz * 0.5, p.sy - sz * 0.5, sz, sz)
+
+    if (p.n.isHub) {
+      c.globalAlpha = 0.5 * p.depth * glow
+      c.strokeStyle = 'rgba(240, 249, 255, 0.58)'
+      c.lineWidth = 0.78
+      c.beginPath()
+      c.ellipse(p.sx, p.sy, sz * 0.72, sz * 0.28, t * 0.55 + p.n.phase, 0, Math.PI * 2)
+      c.stroke()
+    }
+  }
+
+  // 6. Four High-Tech IK Robotic Manipulator Arms operating around the central 3D particle sphere
+  if (!mobile && w > 240) {
+    const armScale = Math.max(0.65, Math.min(1.12, minDim / 560))
+    const l1 = spread * 0.62
+    const l2 = spread * 0.52
+    const armSpecs: {
+      baseAng: number
+      baseRad: number
+      targetRad: number
+      orbitSpeed: number
+      phase: number
+      bend: -1 | 1
+      pink: boolean
+    }[] = [
+      // Top-left manipulator
+      { baseAng: -2.48, baseRad: 1.48, targetRad: 0.72, orbitSpeed: 0.55, phase: 0.2, bend: -1, pink: false },
+      // Bottom-left manipulator
+      { baseAng: 2.48, baseRad: 1.48, targetRad: 0.74, orbitSpeed: 0.48, phase: 1.9, bend: 1, pink: true },
+      // Top-right manipulator
+      { baseAng: -0.66, baseRad: 1.48, targetRad: 0.72, orbitSpeed: 0.52, phase: 3.4, bend: 1, pink: true },
+      // Bottom-right manipulator
+      { baseAng: 0.66, baseRad: 1.48, targetRad: 0.74, orbitSpeed: 0.6, phase: 4.8, bend: -1, pink: false },
+    ]
+    for (const arm of armSpecs) {
+      const bx = cx + Math.cos(arm.baseAng) * spread * arm.baseRad
+      const by = cy + Math.sin(arm.baseAng) * spread * arm.baseRad * 0.88
+      if (bx < -160 || bx > w + 160) continue
+      const targetAng = arm.baseAng + Math.sin(t * arm.orbitSpeed + arm.phase) * 0.24
+      const targetR = spread * (arm.targetRad + Math.cos(t * (arm.orbitSpeed * 1.3) + arm.phase) * 0.08)
+      const tx = cx + Math.cos(targetAng) * targetR
+      const ty = cy + Math.sin(targetAng) * targetR
+      drawParticleManipulatorArm(c, bx, by, tx, ty, cx, cy, l1, l2, arm.bend, armScale, t, glow, arm.pink)
+    }
+  }
+
+  // 7. Expanding Energy Resonance Pulse Waves
+  for (let pIdx = 0; pIdx < 2; pIdx++) {
+    const prog = (t * 0.24 + pIdx * 0.5) % 1
+    const rPulse = 12 + prog * minDim * 0.52
+    const alpha = (1 - prog) * (1 - prog) * 0.42 * glow
+    c.strokeStyle = pIdx === 0 ? `rgba(34, 211, 238, ${alpha})` : `rgba(236, 72, 153, ${alpha * 0.85})`
+    c.lineWidth = 1.4
+    c.globalAlpha = 1
     c.beginPath()
-    c.moveTo(0, scanY)
-    c.lineTo(w, scanY)
+    c.arc(cx, cy, rPulse, 0, Math.PI * 2)
     c.stroke()
-  }
-
-  // 3. Fine diagonal cyber rain streaks catching neon skyline glow
-  c.strokeStyle = '#7dd3fc'
-  c.lineWidth = 0.85
-  for (let i = 0; i < Math.min(20, rainCols.length); i++) {
-    const rc = rainCols[i]!
-    const ry = ((rc.y + t * (0.45 + rc.speed * 0.8)) % 1.1 - 0.05) * horizonY
-    const rx = rc.x * sceneW - offsetX - ry * 0.08
-    if (rx < -20 || rx > w + 20) continue
-    c.globalAlpha = rc.alpha * (0.14 + energy * 0.1)
-    c.beginPath()
-    c.moveTo(rx, ry)
-    c.lineTo(rx - 2.5, ry + 14 + rc.len * 35)
-    c.stroke()
-  }
-
-  // 4. Slow-sweeping atmospheric searchlights behind skyline
-  c.fillStyle = '#5eead4'
-  for (let i = 0; i < 3; i++) {
-    const originX = sceneW * (0.28 + i * 0.22) - offsetX
-    const angle = -Math.PI * 0.5 + Math.sin(t * (0.24 + i * 0.07) + i * 2) * 0.38
-    const beamLen = h * 0.82
-    const endX = originX + Math.cos(angle) * beamLen
-    const endY = horizonY + Math.sin(angle) * beamLen
-    c.globalAlpha = 0.03 + energy * 0.025
-    c.beginPath()
-    c.moveTo(originX - 4, horizonY)
-    c.lineTo(originX + 4, horizonY)
-    c.lineTo(endX + 44, endY)
-    c.lineTo(endX - 44, endY)
-    c.closePath()
-    c.fill()
-  }
-
-  // Pixel-locked blinking aviation beacons on supertall tower spires
-  for (let i = 0; i < beaconCoords.length; i++) {
-    const b = beaconCoords[i]!
-    const bx = b.x - offsetX
-    if (bx < -16 || bx > w + 16) continue
-    const blink = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(t * 2.4 + b.phase), 2)
-    stampGlow(c, b.red ? spCrimson : spCyan, bx, b.y, 7.5, blink * 0.92)
-  }
-
-  // Smooth gliding aerial traffic lanes between towers
-  c.lineCap = 'round'
-  for (let i = 0; i < drones.length; i++) {
-    const d = drones[i]!
-    const prog = (t * d.speed * (0.72 + energy * 0.38) + d.phase) % 1.2 - 0.1
-    const sx = d.dir === 1 ? prog * sceneW : (1 - prog) * sceneW
-    const x = sx - offsetX
-    if (x < -40 || x > w + 40) continue
-    const y = d.y * h + Math.sin(t * 0.7 + d.phase * 6) * 5
-    const tailLen = (18 + d.size * 14) * d.dir
-    c.globalAlpha = 0.42 + energy * 0.28
-    c.strokeStyle = d.cyan ? '#7df9ff' : '#ff7b9c'
-    c.lineWidth = d.size * 0.85
-    c.beginPath()
-    c.moveTo(x, y)
-    c.lineTo(x - tailLen, y)
-    c.stroke()
-    stampGlow(c, d.cyan ? spCyan : spCrimson, x, y, d.size * 3.0, 0.9)
-  }
-
-  // Realistic bidirectional vehicles cruising along the cable-stayed bridge road!
-  const bridgeDeckY = horizonY - h * 0.032
-  for (let i = 0; i < bridgeCars.length; i++) {
-    const car = bridgeCars[i]!
-    const uRaw = (t * car.speed * (0.85 + energy * 0.3) + car.phase) % 1.12 - 0.06
-    const u = car.lane === 0 ? uRaw : 1 - uRaw
-    const sx = u * sceneW
-    const x = sx - offsetX
-    if (x < -24 || x > w + 24) continue
-    // Exact quadratic curve Y matching the bridge deck
-    const inv = 1 - u
-    const roadY =
-      inv * inv * (bridgeDeckY + 5) +
-      2 * inv * u * (bridgeDeckY - 6) +
-      u * u * (bridgeDeckY + 5)
-    const cyCar = roadY + (car.lane === 0 ? 2.2 : -2.2)
-    const dir = car.lane === 0 ? 1 : -1
-
-    // Sleek car silhouette + glowing windshield
-    c.save()
-    c.globalCompositeOperation = 'source-over'
-    c.globalAlpha = 0.92
-    c.fillStyle = '#0c1c36'
-    c.fillRect(x - car.len * 0.5, cyCar - 2.4, car.len, 2.8)
-    c.fillStyle = 'rgba(165, 235, 255, 0.65)'
-    c.fillRect(x - car.len * 0.25, cyCar - 3.6, car.len * 0.5, 1.4)
-    c.restore()
-
-    // Warm-white headlights in front + red taillights behind
-    const frontX = x + dir * car.len * 0.55
-    const rearX = x - dir * car.len * 0.55
-    stampGlow(c, spGold, frontX + dir * 2, cyCar - 1, 7.5, 0.85)
-    stampGlow(c, spCrimson, rearX - dir * 1.5, cyCar - 1, 6.2, 0.82)
-
-    // Subtle light streak on road surface & bay water reflection
-    c.globalAlpha = 0.22
-    c.fillStyle = car.lane === 0 ? '#ffe8b0' : '#ff6b7a'
-    c.fillRect(x - car.len * 0.7, horizonY + 8 + (i % 5) * 7, car.len * 1.4, 1.4)
-  }
-
-  // Real-time 2D wave-equation bay water interference physics
-  stepAndDrawWaterPhysics(c, w, h, horizonY, t, 'technology')
-
-  // Shimmering bay water reflection ripples
-  const rows = 14
-  for (let i = 0; i < rows; i++) {
-    const frac = i / rows
-    const y = horizonY + 5 + frac * frac * (h - horizonY - 6)
-    const drift = Math.sin(t * 1.45 + i * 1.7) * (10 + frac * 20)
-    const barW = (0.09 + frac * 0.18) * sceneW
-    const alpha = (1 - frac * 0.65) * (0.12 + energy * 0.12)
-    c.globalAlpha = alpha
-    c.fillStyle = i % 3 === 0 ? '#ffd89b' : '#56d8ff'
-    c.fillRect(sceneW * (0.24 + (i % 4) * 0.17) - offsetX + drift, y, barW, 1.3 + frac * 1.4)
   }
 
   c.restore()
+}
+
+function renderTechnologyLive(c: CanvasRenderingContext2D, w: number, h: number, t: number, offsetX: number) {
+  renderTechnologyTechOverlay(c, w, h, t, offsetX)
 }
 
 function drawRealisticBalloon(
@@ -2720,102 +3001,7 @@ function renderGalleryWebGLOverlay(
   }
 
   if (props.theme === 'technology') {
-    c.save()
-    c.globalCompositeOperation = 'lighter'
-    // 3D Projected Fibonacci Hologram Core hovering above the cyber skyline
-    const holoX = sceneW * 0.5 - offsetX + px * 0.3
-    const holoY = h * 0.22 + py * 0.22
-    const holoR = Math.min(sceneW, h) * 0.095
-    if (holoX > -holoR * 2.5 && holoX < w + holoR * 2.5) {
-      stampGlow(c, spCyan, holoX, holoY, holoR * 2.0, 0.16 + energy * 0.18)
-      c.save()
-      c.translate(holoX, holoY)
-      for (let ring = 0; ring < 2; ring++) {
-        c.save()
-        c.rotate((ring === 0 ? 0.38 : -0.52) + Math.sin(t * 0.5 + ring) * 0.12)
-        c.scale(1, ring === 0 ? 0.34 : 0.42)
-        c.strokeStyle = ring === 0 ? '#7df9ff' : '#e879f9'
-        c.lineWidth = 1.4
-        c.globalAlpha = 0.38 + energy * 0.3
-        c.beginPath()
-        c.arc(0, 0, holoR * (1.35 + ring * 0.22), 0, Math.PI * 2)
-        c.stroke()
-        const satA = t * (ring === 0 ? 1.5 : -1.1) + ring * 2.2
-        stampGlow(c, ring === 0 ? spCyan : spPink, Math.cos(satA) * holoR * (1.35 + ring * 0.22), Math.sin(satA) * holoR * (1.35 + ring * 0.22), 6.5, 0.92)
-        c.restore()
-      }
-
-      const rotY = t * 0.68 + smoothPx * 1.15
-      const rotX = 0.3 + smoothPy * 0.85
-      const cosY = Math.cos(rotY), sinY = Math.sin(rotY)
-      const cosX = Math.cos(rotX), sinX = Math.sin(rotX)
-      const nodeCount = isMobileDevice() ? 24 : 56
-      const projNodes: { sx: number; sy: number; z: number; depth: number; pink: boolean }[] = []
-      for (let i = 0; i < nodeCount; i++) {
-        const phi = Math.acos(1 - (2 * (i + 0.5)) / nodeCount)
-        const theta = Math.PI * (1 + Math.sqrt(5)) * i
-        const pulseR = holoR * (0.78 + 0.05 * Math.sin(t * 2.4 + phi * 3))
-        const x0 = Math.sin(phi) * Math.cos(theta) * pulseR
-        const y0 = Math.cos(phi) * pulseR
-        const z0 = Math.sin(phi) * Math.sin(theta) * pulseR
-        const x1 = x0 * cosY - z0 * sinY
-        const z1 = x0 * sinY + z0 * cosY
-        const y2 = y0 * cosX - z1 * sinX
-        const z2 = y0 * sinX + z1 * cosX
-        const depth = Math.max(0.1, Math.min(1, 0.5 + 0.5 * (z2 / holoR)))
-        projNodes.push({ sx: x1, sy: y2, z: z2, depth, pink: i % 3 === 0 })
-      }
-      c.lineWidth = 0.72
-      const maxLinkD2 = holoR * holoR * 0.25
-      for (let i = 0; i < projNodes.length; i++) {
-        const a = projNodes[i]!
-        if (a.z < -holoR * 0.25) continue
-        for (let j = i + 1; j < projNodes.length; j++) {
-          const b = projNodes[j]!
-          const dx = a.sx - b.sx
-          const dy = a.sy - b.sy
-          const d2 = dx * dx + dy * dy
-          if (d2 < maxLinkD2) {
-            c.strokeStyle = a.pink ? '#e879f9' : '#7df9ff'
-            c.globalAlpha = (1 - d2 / maxLinkD2) * a.depth * (0.36 + energy * 0.36)
-            c.beginPath()
-            c.moveTo(a.sx, a.sy)
-            c.lineTo(b.sx, b.sy)
-            c.stroke()
-          }
-        }
-      }
-      for (let i = 0; i < projNodes.length; i++) {
-        const p = projNodes[i]!
-        c.fillStyle = p.pink ? '#f0abfc' : '#7df9ff'
-        c.globalAlpha = (0.28 + p.depth * 0.72) * (0.7 + energy * 0.3)
-        c.beginPath()
-        c.arc(p.sx, p.sy, 1.0 + p.depth * 1.65, 0, Math.PI * 2)
-        c.fill()
-      }
-      c.restore()
-    }
-
-    // Aerial cyber-drones cruising across the neon skyline
-    c.lineCap = 'round'
-    for (let i = 0; i < drones.length; i++) {
-      const d = drones[i]!
-      const prog = (t * d.speed * (0.72 + energy * 0.38) + d.phase) % 1.2 - 0.1
-      const sx = d.dir === 1 ? prog * sceneW : (1 - prog) * sceneW
-      const x = sx - offsetX
-      if (x < -40 || x > w + 40) continue
-      const y = d.y * h + Math.sin(t * 0.7 + d.phase * 6) * 5
-      const tailLen = (20 + d.size * 15) * d.dir
-      c.globalAlpha = 0.48 + energy * 0.32
-      c.strokeStyle = d.cyan ? '#7df9ff' : '#ff7b9c'
-      c.lineWidth = d.size * 0.9
-      c.beginPath()
-      c.moveTo(x, y)
-      c.lineTo(x - tailLen, y)
-      c.stroke()
-      stampGlow(c, d.cyan ? spCyan : spCrimson, x, y, d.size * 3.0, 0.92)
-    }
-    c.restore()
+    renderTechnologyTechOverlay(c, w, h, t, offsetX)
     return
   }
 
@@ -2895,7 +3081,9 @@ function renderGalleryWebGLOverlay(
   }
 
   if (props.theme === 'history') {
-    // Interlocking golden clockwork time gears + time-sand vortex over the cosmic nebula shader
+    // Classical Parthenon marble temple + cypresses + braziers over the cosmic nebula & Acropolis hill
+    drawParthenonTemple(c, sceneW, h, offsetX)
+    // Interlocking golden clockwork time gears + flickering brazier flames + time-sand vortex
     renderHistoryLive(c, w, h, t, offsetX)
     return
   }
@@ -3134,6 +3322,29 @@ onBeforeUnmount(() => {
   rippleBuf2 = null
   flowNodes = []
 })
+function getBokehSprite(colorKey: string, rgb: [number, number, number]): HTMLCanvasElement {
+  const key = `bokeh-${colorKey}`
+  const cached = glowSpriteCache.get(key)
+  if (cached) return cached
+
+  const size = 96
+  const off = document.createElement('canvas')
+  off.width = size
+  off.height = size
+  const octx = off.getContext('2d')
+  if (octx) {
+    const half = size / 2
+    const g = octx.createRadialGradient(half, half, 0, half, half, half)
+    g.addColorStop(0, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.44)`)
+    g.addColorStop(0.55, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.22)`)
+    g.addColorStop(0.78, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.32)`)
+    g.addColorStop(1, 'rgba(0,0,0,0)')
+    octx.fillStyle = g
+    octx.fillRect(0, 0, size, size)
+  }
+  glowSpriteCache.set(key, off)
+  return off
+}
 </script>
 
 <template>

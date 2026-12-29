@@ -84,7 +84,7 @@ float starLayer(vec2 uv, float scale, float density, float t) {
 `
 
 // ----------------------------------------------------------------------------
-// 1. NATURE — Volumetric Arctic Aurora Borealis + Milky Way + Glacial Mirror Lake
+// 1. NATURE — Volumetric Arctic Aurora Borealis + Milky Way + Hyper-Detailed Glacial Mirror Lake
 // ----------------------------------------------------------------------------
 const SHADER_NATURE = `${COMMON_GLSL}
 vec3 renderSky(vec2 uv, vec2 p, float t, vec2 m) {
@@ -134,6 +134,46 @@ vec3 renderSky(vec2 uv, vec2 p, float t, vec2 m) {
   return sky;
 }
 
+vec3 applyMountains(vec3 col, vec2 p, float hY) {
+  float m1 = 0.16 + 0.08 * fbm(vec2(p.x * 2.1 + 1.4, 0.5)) + 0.04 * sin(p.x * 2.8 + 0.7);
+  float m2 = 0.095 + 0.065 * fbm(vec2(p.x * 3.4 + 5.2, 1.2)) + 0.025 * cos(p.x * 4.5);
+  float m3 = 0.042 + 0.032 * fbm(vec2(p.x * 7.5 + 9.1, 2.0));
+
+  if (hY < m1) {
+    vec3 ridge1 = mix(vec3(0.02, 0.09, 0.12), vec3(0.06, 0.22, 0.24), smoothstep(m1 - 0.05, m1, hY));
+    col = mix(col, ridge1, smoothstep(m1 + 0.004, m1 - 0.004, hY));
+  }
+  if (hY < m2) {
+    vec3 ridge2 = mix(vec3(0.012, 0.055, 0.075), vec3(0.04, 0.15, 0.17), smoothstep(m2 - 0.035, m2, hY));
+    col = mix(col, ridge2, smoothstep(m2 + 0.003, m2 - 0.003, hY));
+  }
+  if (hY < m3) {
+    col = mix(col, vec3(0.006, 0.024, 0.032), smoothstep(m3 + 0.003, m3 - 0.003, hY));
+  }
+  return col;
+}
+
+// Multi-octave calm glacial lake micro-wave heightfield
+float lakeHeight(vec2 xz, float t, float detailAtten) {
+  float h = 0.0;
+  float amp = 0.022;
+  vec2 q = xz * 1.45;
+  mat2 rot = mat2(0.82, 0.57, -0.57, 0.82);
+  for (int i = 0; i < 5; i++) {
+    float fi = float(i);
+    float s1 = sin(q.x * 1.9 + q.y * 0.85 + t * (1.05 + fi * 0.24) + fi * 1.7);
+    float s2 = cos(q.x * 0.7 - q.y * 2.15 - t * (0.88 + fi * 0.19) + fi * 2.3);
+    float ridge = 1.0 - abs(s1 * 0.6 + s2 * 0.4);
+    h += ridge * ridge * amp * mix(1.0, detailAtten, fi * 0.22);
+    q = rot * q * 1.72 + vec2(3.1, 1.7);
+    amp *= 0.52;
+  }
+  // Ultra-fine capillary surface ripples
+  float micro = noise(xz * 14.0 + vec2(t * 0.6, -t * 0.85)) - 0.5;
+  h += micro * 0.0055 * detailAtten;
+  return h;
+}
+
 void main() {
   vec2 uv = vUv;
   float aspect = uRes.x / max(uRes.y, 1.0);
@@ -143,52 +183,76 @@ void main() {
 
   vec3 col;
   if (uv.y >= horizon) {
-    col = renderSky(uv, p, uTime, m);
-
-    // Layered misty alpine mountain ranges
-    float m1 = 0.16 + 0.08 * fbm(vec2(p.x * 2.1 + 1.4, 0.5)) + 0.04 * sin(p.x * 2.8 + 0.7);
-    float m2 = 0.095 + 0.065 * fbm(vec2(p.x * 3.4 + 5.2, 1.2)) + 0.025 * cos(p.x * 4.5);
-    float m3 = 0.042 + 0.032 * fbm(vec2(p.x * 7.5 + 9.1, 2.0));
-
     float hY = uv.y - horizon;
-    if (hY < m1) {
-      vec3 ridge1 = mix(vec3(0.02, 0.09, 0.12), vec3(0.06, 0.22, 0.24), smoothstep(m1 - 0.05, m1, hY));
-      col = mix(col, ridge1, smoothstep(m1 + 0.004, m1 - 0.004, hY));
-    }
-    if (hY < m2) {
-      vec3 ridge2 = mix(vec3(0.012, 0.055, 0.075), vec3(0.04, 0.15, 0.17), smoothstep(m2 - 0.035, m2, hY));
-      col = mix(col, ridge2, smoothstep(m2 + 0.003, m2 - 0.003, hY));
-    }
-    if (hY < m3) {
-      col = mix(col, vec3(0.006, 0.024, 0.032), smoothstep(m3 + 0.003, m3 - 0.003, hY));
-    }
+    col = renderSky(uv, p, uTime, m);
+    col = applyMountains(col, p, hY);
 
     // Soft glowing shoreline mist
     float mist = exp(-hY * 14.0) * (0.4 + 0.6 * fbm(vec2(p.x * 2.4 + uTime * 0.08, hY * 6.0)));
     col += vec3(0.08, 0.36, 0.34) * mist * (0.35 + uEnergy * 0.25);
   } else {
-    // Mirror glacial lake with realistic per-pixel wave distortion + mouse ripple
-    float depth = (horizon - uv.y) / horizon;
-    vec2 wCoord = vec2(p.x * 8.0, depth * 22.0 - uTime * 1.15);
-    float w1 = fbm(wCoord);
-    float w2 = fbm(wCoord * 1.9 + vec2(uTime * 0.4, -uTime * 0.8));
-    float rippleX = (w1 - 0.5) * (0.04 + depth * 0.09);
-    float rippleY = (w2 - 0.5) * (0.025 + depth * 0.055);
+    // True 3D ray-plane intersection for realistic perspective glacial lake
+    float depth = clamp((horizon - uv.y) / horizon, 0.001, 1.0);
+    vec3 rd = normalize(vec3(p.x, p.y - 0.008, 1.25));
+    float tPlane = 0.42 / max(-rd.y, 0.006);
+    vec2 worldXZ = rd.xz * tPlane;
 
-    // Interactive cursor ring ripple on the lake
+    // Distance-based anti-aliasing attenuation so distant water stays glassy and noise-free
+    float detailAtten = 1.0 / (1.0 + tPlane * tPlane * 0.018);
+
+    // Finite-difference 3D surface normal from multi-octave lake heightfield
+    float eps = 0.016 + tPlane * 0.0025;
+    float hC = lakeHeight(worldXZ, uTime, detailAtten);
+    float hX = lakeHeight(worldXZ + vec2(eps, 0.0), uTime, detailAtten);
+    float hZ = lakeHeight(worldXZ + vec2(0.0, eps), uTime, detailAtten);
+    vec3 N = normalize(vec3((hC - hX) / eps * 0.55, 1.0, (hC - hZ) / eps * 0.55));
+
+    // Interactive concentric cursor ripple with analytical normal perturbation
     vec2 mPos = vec2((uMouse.x * 0.5) * aspect, (uMouse.y * 0.5 + 0.5) - horizon);
-    float md = length(p - mPos);
-    float mWave = sin(md * 42.0 - uTime * 7.5) * exp(-md * 7.0) * uEnergy * 0.028;
+    vec2 mdVec = p - mPos;
+    float md = length(mdVec) + 0.0001;
+    float mEnv = exp(-md * 7.5) * uEnergy;
+    float mSlope = cos(md * 46.0 - uTime * 7.8) * mEnv * 0.22;
+    N = normalize(N + vec3((mdVec.x / md) * mSlope, 0.0, (mdVec.y / md) * mSlope));
 
-    vec2 reflP = vec2(p.x + rippleX + mWave, abs(p.y) * 1.18 + rippleY + abs(mWave));
-    vec2 reflUv = vec2(uv.x, horizon + abs(p.y));
-    vec3 refl = renderSky(reflUv, reflP, uTime, m);
+    vec3 V = -rd;
+    vec3 R = reflect(rd, N);
 
-    // Water Fresnel tint + shimmering specular crests
-    col = refl * mix(0.68, 0.36, depth) + vec3(0.01, 0.05, 0.07) * depth;
-    float glint = pow(clamp(w1 * w2 * 2.4, 0.0, 1.0), 4.0) * (1.0 - depth * 0.5);
-    col += vec3(0.45, 0.98, 0.85) * glint * (0.55 + uEnergy * 0.45);
-    col += vec3(0.32, 0.95, 0.82) * abs(mWave) * 14.0;
+    // Physically accurate Schlick Fresnel (F0 = 0.02 for pure water)
+    float NdotV = max(dot(N, V), 0.0);
+    float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
+    fresnel = clamp(mix(0.28, 0.96, fresnel), 0.0, 1.0);
+
+    // Sample reflected sky + alpine mountains along the perturbed reflection ray
+    vec2 reflP = vec2(p.x + N.x * (0.28 + depth * 0.42), max(0.002, abs(p.y) * 1.12 + N.z * 0.22));
+    vec2 reflUv = vec2(uv.x, clamp(horizon + reflP.y, horizon, 1.0));
+    vec3 reflCol = renderSky(reflUv, reflP, uTime, m);
+    reflCol = applyMountains(reflCol, reflP, reflP.y);
+
+    // Deep glacial water absorption + emerald subsurface scattering on micro-crests
+    vec3 deepGlacial = mix(vec3(0.008, 0.042, 0.062), vec3(0.003, 0.015, 0.028), depth);
+    vec3 sss = vec3(0.05, 0.34, 0.32) * smoothstep(0.01, 0.045, hC) * (0.55 + uEnergy * 0.35) * (1.0 - depth * 0.35);
+
+    col = mix(deepGlacial + sss, reflCol * 0.88, fresnel);
+
+    // Crisp moon specular glitter dancing on individual wave facets
+    vec2 moonPos = vec2(0.22, 0.42) + m * 0.03;
+    vec3 moonDir = normalize(vec3(moonPos.x, moonPos.y, 1.25));
+    float specTight = pow(max(dot(R, moonDir), 0.0), 220.0);
+    float specBroad = pow(max(dot(R, moonDir), 0.0), 28.0);
+    col += vec3(0.86, 1.0, 0.96) * specTight * 1.65 * (0.7 + detailAtten * 0.6);
+    col += vec3(0.32, 0.86, 0.82) * specBroad * 0.26;
+
+    // Aurora-tinted fine specular shimmer on foreground ripple crests
+    float crestSparkle = pow(clamp(1.0 - abs(N.x * 2.2 - N.z * 1.5), 0.0, 1.0), 8.0) * smoothstep(0.018, 0.04, hC);
+    col += vec3(0.22, 0.92, 0.78) * crestSparkle * (0.28 + uEnergy * 0.32) * detailAtten;
+
+    // Subtle glowing highlight along interactive cursor ripples
+    col += vec3(0.38, 0.98, 0.86) * abs(mSlope) * 1.35;
+
+    // Seamless atmospheric horizon mist reflection
+    float hMist = exp(-depth * 14.0);
+    col = mix(col, vec3(0.04, 0.16, 0.18), hMist * 0.42);
   }
 
   // Subtle interactive pointer light & cinematic vignette
@@ -199,105 +263,65 @@ void main() {
 `
 
 // ----------------------------------------------------------------------------
-// 2. TECHNOLOGY — Volumetric Cyber Metropolis + Plasma Singularity + Neon Grid Bay
+// 2. TECHNOLOGY — Generative Prism Silk Nebula + Deep Space Bokeh Backdrop
 // ----------------------------------------------------------------------------
 const SHADER_TECHNOLOGY = `${COMMON_GLSL}
 void main() {
   vec2 uv = vUv;
   float aspect = uRes.x / max(uRes.y, 1.0);
   vec2 m = uMouse * 0.5;
-  float horizon = 0.29;
-  vec2 p = vec2((uv.x - 0.5) * aspect, uv.y - horizon);
+  vec2 p = vec2((uv.x - 0.5) * aspect, uv.y - 0.5);
+  vec2 mPos = vec2((uMouse.x * 0.5) * aspect, uMouse.y * 0.5);
 
-  vec3 col = mix(vec3(0.02, 0.08, 0.22), vec3(0.008, 0.014, 0.05), clamp(uv.y * 1.25, 0.0, 1.0));
+  float rCenter = length(p);
 
-  // Volumetric cyber-nebula plasma clouds behind skyline
-  vec2 cUv = p * 2.4 + vec2(uTime * 0.04, 0.0) + m * 0.15;
-  float q = fbm(cUv);
-  float r = fbm(cUv + vec2(q * 1.8, -uTime * 0.06));
-  vec3 plasma = mix(vec3(0.03, 0.42, 0.88), vec3(0.68, 0.16, 0.92), clamp(r * 1.35, 0.0, 1.0));
-  col += plasma * r * exp(-abs(p.y - 0.12) * 3.0) * (0.48 + uEnergy * 0.35);
+  // Deep museum-grade obsidian-indigo radial backdrop (Prism / Aurora palette)
+  vec3 bgCenter = vec3(0.055, 0.048, 0.145);
+  vec3 bgEdge = vec3(0.016, 0.020, 0.045);
+  vec3 col = mix(bgCenter, bgEdge, smoothstep(0.0, 0.92, rCenter));
 
-  // Horizon atmospheric glow dome
-  float hGlow = exp(-abs(p.y) * 5.2) * exp(-p.x * p.x * 1.1);
-  col += vec3(0.12, 0.72, 1.0) * hGlow * (0.75 + uEnergy * 0.45);
+  // Silky Curl-inspired domain-warped prism plasma currents
+  vec2 qUv = p * 2.1 + vec2(uTime * 0.04, -uTime * 0.025) + m * 0.12;
+  vec2 q = vec2(
+    fbm(qUv),
+    fbm(qUv + vec2(4.7, 2.3) - vec2(uTime * 0.03, 0.0))
+  );
+  float silk = fbm(qUv * 1.15 + q * 2.15 + vec2(-uTime * 0.035, uTime * 0.02));
+  float ribbon = smoothstep(0.32, 0.88, silk);
 
-  // Crisp upper sky stars
-  if (uv.y > horizon) {
-    col += vec3(0.75, 0.92, 1.0) * starLayer(p + m * 0.02, 26.0, 0.93, uTime) * 0.55;
+  // Prism 4-color harmonious spectrum: electric blue -> cyan -> ultraviolet -> neon magenta
+  vec3 cBlue = vec3(0.23, 0.51, 0.96);
+  vec3 cCyan = vec3(0.13, 0.83, 0.93);
+  vec3 cPurple = vec3(0.66, 0.33, 0.97);
+  vec3 cPink = vec3(0.93, 0.28, 0.60);
 
-    // Sweeping volumetric cyber searchlights
-    for (int i = 0; i < 3; i++) {
-      float fi = float(i);
-      float bx = (fi - 1.0) * 0.34;
-      vec2 bp = p - vec2(bx, 0.0);
-      float ang = sin(uTime * (0.35 + fi * 0.08) + fi * 2.1) * 0.42;
-      float beamDist = abs(bp.x * cos(ang) - bp.y * sin(ang));
-      float beam = exp(-beamDist * (14.0 - bp.y * 8.0)) * smoothstep(0.0, 0.08, bp.y);
-      vec3 bCol = i == 1 ? vec3(0.85, 0.28, 1.0) : vec3(0.18, 0.88, 1.0);
-      col += bCol * beam * (0.14 + uEnergy * 0.12);
-    }
+  vec3 silkCol = mix(cBlue, cCyan, clamp(q.x * 1.35, 0.0, 1.0));
+  silkCol = mix(silkCol, cPurple, clamp(q.y * 1.25, 0.0, 1.0));
+  silkCol = mix(silkCol, cPink, smoothstep(0.56, 0.92, silk));
 
-    // Procedural architectural skyline with twinkling illuminated glass windows
-    float skyY = uv.y - horizon;
-    for (int layer = 0; layer < 2; layer++) {
-      float fl = float(layer);
-      float scale = layer == 0 ? 11.0 : 7.5;
-      float xShift = p.x * scale + m.x * (0.15 + fl * 0.25) + fl * 3.7;
-      float bId = floor(xShift);
-      float bLocalX = fract(xShift);
-      float bRand = hash21(vec2(bId, fl + 1.0));
-      float centerBoost = exp(-pow(p.x * 1.8, 2.0)) * 0.24;
-      float bHeight = (0.07 + bRand * 0.21 + centerBoost * (0.5 + bRand * 0.7)) * (layer == 0 ? 1.12 : 0.78);
+  float nebulaMask = exp(-rCenter * rCenter * 1.65);
+  col += silkCol * ribbon * (0.28 + uEnergy * 0.22) * (0.45 + 0.55 * nebulaMask);
 
-      if (skyY < bHeight && bLocalX > 0.08 && bLocalX < 0.92) {
-        vec3 towerBase = layer == 0 ? vec3(0.018, 0.048, 0.115) : vec3(0.008, 0.022, 0.056);
-        // Glass rim highlight
-        float rim = smoothstep(0.16, 0.08, bLocalX) + smoothstep(bHeight - 0.006, bHeight, skyY);
-        vec3 towerCol = towerBase + vec3(0.18, 0.78, 1.0) * rim * (layer == 0 ? 0.28 : 0.42);
+  // Soft central luminous prism core aura behind the 3D crystal constellation
+  col += mix(cCyan, cPurple, 0.5 + 0.5 * sin(uTime * 0.4)) * exp(-rCenter * 2.8) * (0.22 + uEnergy * 0.18);
 
-        // Glowing window grid
-        vec2 winUv = vec2(bLocalX * 8.0, skyY * 110.0);
-        vec2 winId = floor(winUv);
-        vec2 winF = fract(winUv);
-        float winMask = step(0.25, winF.x) * step(winF.x, 0.8) * step(0.32, winF.y) * step(winF.y, 0.76);
-        float winLit = step(0.56, hash21(winId + vec2(bId * 13.0, fl * 7.0)));
-        float winFlicker = 0.75 + 0.25 * sin(uTime * 2.2 + hash21(winId) * 40.0);
-        vec3 winCol = hash21(winId + 9.0) > 0.82
-          ? vec3(1.0, 0.78, 0.45)
-          : (hash21(winId + 3.0) > 0.72 ? vec3(0.92, 0.35, 1.0) : vec3(0.32, 0.92, 1.0));
-        towerCol += winCol * winMask * winLit * winFlicker * (layer == 0 ? 0.42 : 0.65);
+  // Crisp multi-depth twinkling starfield with subtle parallax
+  col += vec3(0.84, 0.93, 1.0) * starLayer(p + m * 0.02, 22.0, 0.91, uTime) * 0.62;
+  col += vec3(0.88, 0.82, 1.0) * starLayer(p - m * 0.03 + 6.3, 40.0, 0.94, uTime) * 0.42;
 
-        col = towerCol;
-      }
-    }
-  } else {
-    // Futuristic perspective glowing neon cyber-grid bay + water reflections
-    float depth = max(0.008, (horizon - uv.y) / horizon);
-    float perspZ = 0.35 / depth;
-    float perspX = p.x * perspZ;
-    float gridZ = perspZ + uTime * (1.2 + uEnergy * 0.9);
+  // Expanding subtle concentric resonance wave from the core
+  float waveR = fract(uTime * 0.16) * 0.85;
+  float waveRing = exp(-abs(rCenter - waveR) * 58.0) * (1.0 - waveR / 0.85);
+  col += cCyan * waveRing * (0.16 + uEnergy * 0.16);
 
-    float lineX = abs(fract(perspX * 0.9) - 0.5);
-    float lineZ = abs(fract(gridZ * 0.55) - 0.5);
-    float grid = smoothstep(0.045, 0.0, min(lineX, lineZ)) * smoothstep(0.0, 0.14, depth);
-
-    // Shimmering neon water caustics
-    float wNoise = fbm(vec2(p.x * 10.0, depth * 18.0 - uTime * 1.4));
-    vec3 waterBase = mix(vec3(0.03, 0.12, 0.28), vec3(0.008, 0.018, 0.055), depth);
-    vec3 neonGridCol = mix(vec3(0.12, 0.88, 1.0), vec3(0.88, 0.25, 1.0), 0.5 + 0.5 * sin(p.x * 3.0 + uTime));
-
-    col = waterBase + neonGridCol * grid * (0.48 + uEnergy * 0.42) * (1.0 - depth * 0.45);
-    col += vec3(0.18, 0.78, 1.0) * pow(wNoise, 3.0) * exp(-p.x * p.x * 2.5) * 0.72;
-  }
-
-  // Interactive cursor energy pulse
-  vec2 mPos = vec2((uMouse.x * 0.5) * aspect, (uMouse.y * 0.5 + 0.5) - horizon);
+  // Soft interactive pointer aura
   float mDist = length(p - mPos);
-  col += vec3(0.24, 0.88, 1.0) * exp(-mDist * 6.5) * uEnergy * 0.22;
+  col += mix(cCyan, cPink, 0.45) * exp(-mDist * 5.2) * uEnergy * 0.22;
 
-  float vig = 1.0 - dot((uv - 0.5) * vec2(0.8, 0.9), (uv - 0.5) * vec2(0.8, 0.9)) * 0.65;
-  col = acesToneMap(col * vig * 1.15);
+  // Subtle photographic film grain + cinematic vignette
+  float grain = (hash21(uv * uRes + fract(uTime * 13.7)) - 0.5) * 0.024;
+  float vig = 1.0 - dot((uv - 0.5) * vec2(0.86, 0.92), (uv - 0.5) * vec2(0.86, 0.92)) * 0.72;
+  col = acesToneMap((col + grain) * vig * 1.14);
   gl_FragColor = vec4(col, 1.0);
 }
 `
@@ -347,6 +371,29 @@ vec3 renderSunsetSky(vec2 uv, vec2 p, float t, vec2 m) {
   return sky;
 }
 
+// Multi-octave Seascape sharp-crested ocean swell + capillary micro-wave heightfield
+float oceanHeight(vec2 xz, float t, float detailAtten) {
+  float h = 0.0;
+  float amp = 0.075;
+  vec2 q = xz * 0.95;
+  mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+  for (int i = 0; i < 6; i++) {
+    float fi = float(i);
+    float phase = t * (1.25 + fi * 0.32) + fi * 1.9;
+    float wA = 1.0 - abs(sin(q.x * 0.9 + q.y * 1.55 - phase));
+    float wB = 1.0 - abs(cos(q.x * 1.45 - q.y * 0.85 - phase * 0.82));
+    // Sharp wave crest shaping
+    float crest = pow(clamp(wA * 0.62 + wB * 0.38, 0.0, 1.0), 2.15);
+    h += crest * amp * mix(1.0, detailAtten, fi * 0.18);
+    q = rot * q * 1.82 + vec2(2.7, -4.1);
+    amp *= 0.48;
+  }
+  // Fine shimmering capillary ripples for diamond sun-glints
+  float cap = noise(xz * 12.5 + vec2(t * 0.7, -t * 1.4)) - 0.5;
+  h += cap * 0.011 * detailAtten;
+  return h;
+}
+
 void main() {
   vec2 uv = vUv;
   float aspect = uRes.x / max(uRes.y, 1.0);
@@ -362,26 +409,71 @@ void main() {
   if (uv.y >= horizon) {
     col = renderSunsetSky(uv, warpP, uTime, m);
   } else {
-    // Glittering perspective ocean waves rushing toward viewer
-    float depth = max(0.006, (horizon - uv.y) / horizon);
-    float z = 0.28 / depth;
-    vec2 seaUv = vec2(p.x * z * 1.6, z * 1.4 - uTime * (1.1 + warpCurve * 9.0));
-    float w1 = fbm(seaUv);
-    float w2 = fbm(seaUv * 2.3 + vec2(uTime * 0.45, -uTime * 0.9));
-    float waveN = (w1 - 0.5) * 0.14 + (w2 - 0.5) * 0.08;
+    // Physically-based 3D perspective ocean plane intersection
+    float depth = clamp((horizon - uv.y) / horizon, 0.001, 1.0);
+    vec3 rd = normalize(vec3(p.x, p.y - 0.008, 1.22));
+    float tPlane = 0.46 / max(-rd.y, 0.006);
+    vec2 worldXZ = rd.xz * tPlane;
+    // Ocean rushes rapidly toward camera during forward warp
+    worldXZ.y -= uTime * (0.55 + warpCurve * 7.5);
 
-    vec2 reflP = vec2(warpP.x + waveN * (0.4 + depth), abs(warpP.y) * 1.15 + abs(waveN) * 0.4);
-    vec2 reflUv = vec2(uv.x, horizon + abs(p.y));
+    float detailAtten = 1.0 / (1.0 + tPlane * tPlane * 0.012);
+
+    // Finite-difference 3D wave normal
+    float eps = 0.018 + tPlane * 0.003;
+    float hC = oceanHeight(worldXZ, uTime, detailAtten);
+    float hX = oceanHeight(worldXZ + vec2(eps, 0.0), uTime, detailAtten);
+    float hZ = oceanHeight(worldXZ + vec2(0.0, eps), uTime, detailAtten);
+    vec3 N = normalize(vec3((hC - hX) / eps * 0.68, 1.0, (hC - hZ) / eps * 0.68));
+
+    // Interactive cursor wave perturbation on ocean surface
+    vec2 mPos = vec2((uMouse.x * 0.5) * aspect, (uMouse.y * 0.5 + 0.5) - horizon);
+    vec2 mdVec = p - mPos;
+    float md = length(mdVec) + 0.0001;
+    float mEnv = exp(-md * 7.0) * uEnergy;
+    float mSlope = cos(md * 38.0 - uTime * 7.0) * mEnv * 0.18;
+    N = normalize(N + vec3((mdVec.x / md) * mSlope, 0.0, (mdVec.y / md) * mSlope));
+
+    vec3 V = -rd;
+    vec3 R = reflect(rd, N);
+
+    // True Schlick Fresnel (F0 = 0.02)
+    float NdotV = max(dot(N, V), 0.0);
+    float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
+    fresnel = clamp(mix(0.18, 0.96, fresnel), 0.0, 1.0);
+
+    // Reflected twilight sky & golden clouds along wave-tilted ray
+    vec2 reflP = vec2(warpP.x + N.x * (0.35 + depth * 0.55), max(0.002, abs(warpP.y) * 1.15 + N.z * 0.28));
+    vec2 reflUv = vec2(uv.x, clamp(horizon + reflP.y, horizon, 1.0));
     vec3 skyRefl = renderSunsetSky(reflUv, reflP, uTime, m);
 
-    vec3 deepSea = vec3(0.04, 0.05, 0.13);
-    col = mix(skyRefl * 0.82, deepSea, smoothstep(0.0, 0.95, depth) * 0.58);
+    // Deep twilight ocean water body + backlit golden-amber subsurface scattering (SSS) in wave crests
+    vec2 sunPos = vec2(0.02, 0.08) + m * 0.04;
+    vec3 sunDir = normalize(vec3(sunPos.x, sunPos.y + 0.06, 1.22));
+    vec3 deepSea = mix(vec3(0.045, 0.055, 0.155), vec3(0.015, 0.022, 0.072), depth);
+    float backLit = pow(max(dot(V, -sunDir), 0.0), 2.5);
+    float crestFactor = smoothstep(0.045, 0.125, hC);
+    vec3 sssCol = mix(vec3(0.14, 0.36, 0.44), vec3(0.95, 0.48, 0.22), clamp(backLit * 1.4, 0.0, 1.0));
+    vec3 waterBody = deepSea + sssCol * crestFactor * (0.48 + backLit * 0.65) * (0.55 + detailAtten * 0.45);
 
-    // Sparkling golden sun-path glints on wave crests
-    float sunColumn = exp(-pow((p.x - 0.02 + waveN * 0.9) * (3.2 - depth * 1.4), 2.0));
-    float sparkle = pow(clamp(w1 * w2 * 2.65, 0.0, 1.0), 4.5);
-    col += vec3(1.0, 0.84, 0.46) * sunColumn * (0.35 + sparkle * 2.4) * (1.0 - depth * 0.32);
-    col += vec3(1.0, 0.68, 0.42) * sparkle * 0.35;
+    col = mix(waterBody, skyRefl * 0.92, fresnel);
+
+    // Dual-lobe Makoto Shinkai diamond sun-glitter across tilted wave facets
+    float RdotS = max(dot(R, sunDir), 0.0);
+    float specDiamond = pow(RdotS, 340.0);
+    float specGold = pow(RdotS, 34.0);
+    float specWarm = pow(RdotS, 8.0);
+    col += vec3(1.0, 0.96, 0.82) * specDiamond * 3.4 * (0.55 + detailAtten * 0.75);
+    col += vec3(1.0, 0.76, 0.38) * specGold * 0.88;
+    col += vec3(1.0, 0.52, 0.26) * specWarm * 0.24;
+
+    // Delicate backlit golden seafoam micro-edge on the highest foreground wave crests
+    float foamMask = smoothstep(0.112, 0.142, hC) * detailAtten * (0.55 + 0.45 * noise(worldXZ * 9.0));
+    col += vec3(1.0, 0.86, 0.68) * foamMask * 0.32;
+
+    // Warm horizon haze reflection blend
+    float hHaze = exp(-depth * 15.0);
+    col = mix(col, vec3(1.0, 0.74, 0.42), hHaze * 0.36);
   }
 
   float vig = 1.0 - dot((uv - 0.5) * vec2(0.82, 0.92), (uv - 0.5) * vec2(0.82, 0.92)) * 0.6;

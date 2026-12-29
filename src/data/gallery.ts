@@ -28,6 +28,7 @@ export const galleryItems: readonly GalleryItem[] = [
     effectTheme: 'technology',
     backdropGradient:
       'radial-gradient(circle at 50% 40%, rgba(56, 189, 248, 0.3), transparent 55%), linear-gradient(160deg, #020817 0%, #081a3d 52%, #030a18 100%)',
+    destination: '#/tech',
   },
   {
     id: 'journey',
@@ -51,11 +52,12 @@ export const galleryItems: readonly GalleryItem[] = [
   },
   {
     id: 'courage',
-    eyebrow: 'Courage',
-    title: 'Dare',
-    description: 'Take risks, embrace opportunities and grow beyond limits.',
+    eyebrow: 'Global',
+    title: 'News',
+    description: 'Follow breaking international headlines, global affairs, and visual world stories in real time.',
     effectTheme: 'courage',
     backdropGradient:
       'radial-gradient(circle at 50% 50%, rgba(255, 86, 54, 0.3), transparent 55%), linear-gradient(160deg, #140408 0%, #330b14 52%, #180508 100%)',
+    destination: '#/news',
   },
 ]

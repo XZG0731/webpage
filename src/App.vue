@@ -7,12 +7,16 @@ import { galleryItems, type GalleryItem } from '@/data/gallery'
 
 const loadHistoryHome = () => import('@/views/HistoryHome.vue')
 const loadNavigationHome = () => import('@/views/NavigationHome.vue')
+const loadNewsHome = () => import('@/views/NewsHome.vue')
+const loadTechHome = () => import('@/views/TechHome.vue')
 
 const QqMusicPlayer = defineAsyncComponent(() => import('@/components/QqMusicPlayer.vue'))
 const HistoryHome = defineAsyncComponent(loadHistoryHome)
 const MonitorHome = defineAsyncComponent(() => import('@/views/MonitorHome.vue'))
 const NavigationHome = defineAsyncComponent(loadNavigationHome)
+const NewsHome = defineAsyncComponent(loadNewsHome)
 const ServicesHome = defineAsyncComponent(() => import('@/views/ServicesHome.vue'))
+const TechHome = defineAsyncComponent(loadTechHome)
 
 const preloadedDestinations = new Set<string>()
 function preloadDestination(destination?: string) {
@@ -23,6 +27,12 @@ function preloadDestination(destination?: string) {
   } else if (destination === '#/history') {
     preloadedDestinations.add(destination)
     void loadHistoryHome()
+  } else if (destination === '#/tech') {
+    preloadedDestinations.add(destination)
+    void loadTechHome()
+  } else if (destination === '#/news') {
+    preloadedDestinations.add(destination)
+    void loadNewsHome()
   }
 }
 
@@ -32,7 +42,7 @@ const selectedIndex = ref(0)
 const hoveredIndex = ref<number | null>(null)
 const focusedIndex = ref<number | null>(null)
 const announcement = ref('')
-const panelNumerals = ['Geography', 'Technology', 'Guide', 'History', 'Sports'] as const
+const panelNumerals = ['Geography', 'Technology', 'Guide', 'History', 'News'] as const
 
 const displayedIndex = computed(
   () => focusedIndex.value ?? hoveredIndex.value ?? selectedIndex.value,
@@ -40,11 +50,13 @@ const displayedIndex = computed(
 
 const displayedItem = computed(() => galleryItems[displayedIndex.value] ?? galleryItems[0]!)
 
-type AppView = 'gallery' | 'guide' | 'monitor' | 'history' | 'services'
+type AppView = 'gallery' | 'guide' | 'monitor' | 'history' | 'services' | 'tech' | 'news'
 
 function parseHash(): { view: AppView; historyEraId: string | null } {
   const path = window.location.hash.replace(/^#\/?/, '').replace(/\/$/, '')
   if (path === 'guide') return { view: 'guide', historyEraId: null }
+  if (path === 'tech') return { view: 'tech', historyEraId: null }
+  if (path === 'news') return { view: 'news', historyEraId: null }
   if (path === 'monitor') return { view: 'monitor', historyEraId: null }
   if (path === 'services') return { view: 'services', historyEraId: null }
   if (path === 'history') return { view: 'history', historyEraId: null }
@@ -79,6 +91,16 @@ function selectPanel(index: number) {
 
   if (item.destination === '#/history') {
     openDestination(index, 'history', '#/history')
+    return
+  }
+
+  if (item.destination === '#/tech') {
+    openDestination(index, 'tech', '#/tech')
+    return
+  }
+
+  if (item.destination === '#/news') {
+    openDestination(index, 'news', '#/news')
     return
   }
 
@@ -186,9 +208,20 @@ async function openDestination(panelIndex: number, targetView: AppView, targetHa
   portal.style.clipPath = startClip
   portal.style.opacity = '0'
 
-  const isWarpTransition = targetView === 'history' || targetView === 'guide'
-  const expandDuration = targetView === 'history' ? 720 : targetView === 'guide' ? 680 : 520
-  const endScale = targetView === 'guide' ? 'scale(1.16)' : targetView === 'history' ? 'scale(1.14)' : 'scale(1.01)'
+  const isWarpTransition =
+    targetView === 'history' || targetView === 'guide' || targetView === 'tech' || targetView === 'news'
+  const expandDuration =
+    targetView === 'history'
+      ? 720
+      : targetView === 'guide' || targetView === 'tech' || targetView === 'news'
+        ? 680
+        : 520
+  const endScale =
+    targetView === 'guide'
+      ? 'scale(1.16)'
+      : targetView === 'history' || targetView === 'tech' || targetView === 'news'
+        ? 'scale(1.14)'
+        : 'scale(1.01)'
 
   const expansion = portal.animate(
     [
@@ -310,6 +343,8 @@ onBeforeUnmount(() => {
 
 <template>
   <NavigationHome v-if="currentView === 'guide'" @back="closeGuide" />
+  <TechHome v-else-if="currentView === 'tech'" @back="closeGuide" />
+  <NewsHome v-else-if="currentView === 'news'" @back="closeGuide" />
   <HistoryHome
     v-else-if="currentView === 'history'"
     :initial-era-id="historyEraId"

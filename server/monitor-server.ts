@@ -8,6 +8,8 @@ import { serveHotNews } from './hotNews.ts'
 import { serveQqMusic } from './qqMusic.ts'
 import { serveServicesStatus } from './servicesStatus.ts'
 import { serveServerStatus } from './systemMetrics.ts'
+import { serveTechFeed } from './techFeed.ts'
+import { serveWorldNews } from './worldNews.ts'
 
 const serverDirectory = path.dirname(fileURLToPath(import.meta.url))
 const distDirectory = path.resolve(serverDirectory, '../dist')
@@ -67,6 +69,16 @@ const server = createServer(async (req, res) => {
 
   if (requestUrl.pathname === '/api/hot-news') {
     await serveHotNews(req, res)
+    return
+  }
+
+  if (requestUrl.pathname === '/api/tech-feed') {
+    await serveTechFeed(req, res)
+    return
+  }
+
+  if (requestUrl.pathname === '/api/world-news') {
+    await serveWorldNews(req, res)
     return
   }
 

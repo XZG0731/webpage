@@ -10,6 +10,8 @@ import { serveHotNews } from './server/hotNews.ts'
 import { serveQqMusic } from './server/qqMusic.ts'
 import { serveServicesStatus } from './server/servicesStatus.ts'
 import { serveServerStatus } from './server/systemMetrics.ts'
+import { serveTechFeed } from './server/techFeed.ts'
+import { serveWorldNews } from './server/worldNews.ts'
 
 function serverStatusApi(): Plugin {
   return {
@@ -27,6 +29,12 @@ function serverStatusApi(): Plugin {
       server.middlewares.use('/api/hot-news', (req, res) => {
         void serveHotNews(req, res)
       })
+      server.middlewares.use('/api/tech-feed', (req, res) => {
+        void serveTechFeed(req, res)
+      })
+      server.middlewares.use('/api/world-news', (req, res) => {
+        void serveWorldNews(req, res)
+      })
       server.middlewares.use('/api/services-status', (req, res) => {
         void serveServicesStatus(req, res)
       })
@@ -43,6 +51,12 @@ function serverStatusApi(): Plugin {
       })
       server.middlewares.use('/api/hot-news', (req, res) => {
         void serveHotNews(req, res)
+      })
+      server.middlewares.use('/api/tech-feed', (req, res) => {
+        void serveTechFeed(req, res)
+      })
+      server.middlewares.use('/api/world-news', (req, res) => {
+        void serveWorldNews(req, res)
       })
       server.middlewares.use('/api/services-status', (req, res) => {
         void serveServicesStatus(req, res)

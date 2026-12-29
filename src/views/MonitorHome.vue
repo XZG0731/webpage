@@ -428,21 +428,37 @@ onBeforeUnmount(() => {
 
     <div class="monitor-shell">
       <header class="monitor-topbar">
-        <button
-          type="button"
-          class="monitor-brand"
-          aria-label="返回个人导航"
-          title="返回个人导航"
-          @click="emit('back')"
-        >
-          <span class="monitor-brand__mark" aria-hidden="true">
-            <Activity :size="22" :stroke-width="2" />
-          </span>
-          <span class="monitor-brand__copy">
-            <span>SERVER PULSE</span>
-            <strong>状态监控</strong>
-          </span>
-        </button>
+        <div class="monitor-topbar__left">
+          <div class="monitor-nav-group">
+            <button type="button" class="monitor-back-btn" @click="emit('gallery')">
+              <ArrowLeft :size="15" :stroke-width="1.9" aria-hidden="true" />
+              <span>返回主页</span>
+            </button>
+            <button
+              type="button"
+              class="monitor-back-btn monitor-back-btn--ghost"
+              @click="emit('back')"
+            >
+              <span>返回导航</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="monitor-brand"
+            aria-label="返回个人导航"
+            title="返回个人导航"
+            @click="emit('back')"
+          >
+            <span class="monitor-brand__mark" aria-hidden="true">
+              <Activity :size="22" :stroke-width="2" />
+            </span>
+            <span class="monitor-brand__copy">
+              <span>SERVER PULSE</span>
+              <strong>状态监控</strong>
+            </span>
+          </button>
+        </div>
 
         <div class="monitor-actions">
           <div class="monitor-connection" :class="connectionClass">
@@ -717,16 +733,6 @@ onBeforeUnmount(() => {
       </main>
 
       <footer class="monitor-footer">
-        <div class="monitor-footer__links">
-          <button type="button" class="monitor-footer__button" @click="emit('back')">
-            <ArrowLeft :size="15" :stroke-width="1.8" aria-hidden="true" />
-            返回个人导航
-          </button>
-          <button type="button" class="monitor-footer__button" @click="emit('gallery')">
-            返回主页
-            <ArrowRight :size="15" :stroke-width="1.8" aria-hidden="true" />
-          </button>
-        </div>
         <p class="monitor-footer__source">
           数据来自当前主机与数据库 · 每 3 秒自动刷新
         </p>
@@ -736,6 +742,56 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.monitor-topbar__left {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.monitor-nav-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.monitor-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 224, 255, 0.28);
+  background: rgba(12, 34, 68, 0.55);
+  color: #dff7ff;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease,
+    transform 0.2s ease;
+}
+
+.monitor-back-btn:hover {
+  border-color: rgba(125, 249, 255, 0.72);
+  background: rgba(18, 52, 98, 0.82);
+  transform: translateX(-2px);
+}
+
+.monitor-back-btn--ghost {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+}
+
+.monitor-back-btn--ghost:hover {
+  border-color: rgba(200, 242, 110, 0.55);
+  background: rgba(200, 242, 110, 0.12);
+  color: var(--accent);
+}
+
 .monitor-page {
   --accent: #c8f26e;
   --accent-rgb: 200, 242, 110;
