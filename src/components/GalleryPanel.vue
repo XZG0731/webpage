@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import ThemeEffectCanvas, { type EffectTheme } from '@/components/ThemeEffectCanvas.vue'
+import { useQualityTier } from '@/composables/useQualityTier'
 
 const props = defineProps<{
   index: number
@@ -24,6 +25,7 @@ const accessibleLabel = computed(
 
 const panelElement = ref<HTMLButtonElement | null>(null)
 const parallaxElement = ref<HTMLSpanElement | null>(null)
+const { effectiveTier } = useQualityTier()
 const pointerNormX = ref(0)
 const pointerNormY = ref(0)
 const zoomLevel = ref(1)
@@ -255,13 +257,20 @@ onBeforeUnmount(() => {
   >
     <span class="gallery-panel__stage" aria-hidden="true">
       <span ref="parallaxElement" class="gallery-panel__parallax">
+        <span
+          v-if="effectiveTier === 'low'"
+          class="gallery-panel__lite"
+          :class="`is-${effectTheme}`"
+        />
         <ThemeEffectCanvas
+          v-else
           class="gallery-panel__image"
           :theme="effectTheme"
           :active="isOpen"
           :pointer-x="pointerNormX"
           :pointer-y="pointerNormY"
           :zoom="zoomLevel"
+          :quality="effectiveTier"
         />
       </span>
     </span>
@@ -347,6 +356,46 @@ onBeforeUnmount(() => {
   pointer-events: none;
   user-select: none;
   backface-visibility: hidden;
+}
+
+/* Low-spec PC mode: zero WebGL / zero Canvas pure-CSS luminous backdrops */
+.gallery-panel__lite {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.gallery-panel__lite.is-nature {
+  background:
+    radial-gradient(circle at 50% 48%, #04050c 0 11%, rgba(89, 219, 238, 0.72) 12.2%, rgba(252, 115, 191, 0.42) 22%, rgba(107, 76, 255, 0.2) 38%, transparent 62%),
+    linear-gradient(160deg, #070815 0%, #14102b 52%, #081520 100%);
+}
+
+.gallery-panel__lite.is-technology {
+  background:
+    radial-gradient(circle at 50% 46%, rgba(56, 232, 255, 0.34), rgba(168, 85, 247, 0.22) 38%, transparent 68%),
+    linear-gradient(160deg, #06102b 0%, #11265c 52%, #1d1244 100%);
+}
+
+.gallery-panel__lite.is-journey {
+  background:
+    radial-gradient(circle at 52% 62%, rgba(253, 211, 130, 0.46), rgba(244, 114, 182, 0.22) 36%, transparent 66%),
+    linear-gradient(175deg, #0e1638 0%, #2b295e 48%, #5e384b 78%, #121d38 100%);
+}
+
+.gallery-panel__lite.is-history {
+  background:
+    radial-gradient(circle at 50% 44%, rgba(251, 191, 36, 0.38), rgba(217, 119, 6, 0.16) 40%, transparent 68%),
+    linear-gradient(160deg, #1b1008 0%, #3d2411 52%, #1d120a 100%);
+}
+
+.gallery-panel__lite.is-courage {
+  background:
+    radial-gradient(circle at 50% 48%, rgba(255, 130, 96, 0.38), rgba(236, 72, 153, 0.2) 40%, transparent 68%),
+    linear-gradient(160deg, #210a10 0%, #4b1924 52%, #2c150e 100%);
 }
 
 @keyframes gallery-ken-burns {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useDevice } from '@/composables/useDevice'
+import { useQualityTier } from '@/composables/useQualityTier'
 import { galleryItems, type GalleryItem } from '@/data/gallery'
 
 const loadHistoryHome = () => import('@/views/HistoryHome.vue')
@@ -39,6 +40,68 @@ function preloadDestination(destination?: string) {
 }
 
 const { isMobile } = useDevice()
+const { mode: qualityMode, effectiveTier, setMode: setQualityMode } = useQualityTier()
+
+const qualityMenuOpen = ref(false)
+const qualityDropdownRef = ref<HTMLElement | null>(null)
+
+const tierLabelMap = {
+  high: '高',
+  medium: '中',
+  low: '低',
+} as const
+
+const qualityOptions = computed(() => [
+  {
+    id: 'auto' as const,
+    label: '自动',
+    desc: `智能适配（当前：${tierLabelMap[effectiveTier.value]}）`,
+    dot: effectiveTier.value,
+  },
+  {
+    id: 'high' as const,
+    label: '高画质',
+    desc: '完整光追与全效渲染',
+    dot: 'high',
+  },
+  {
+    id: 'medium' as const,
+    label: '中画质',
+    desc: '折叠休眠，均衡流畅',
+    dot: 'medium',
+  },
+  {
+    id: 'low' as const,
+    label: '低画质',
+    desc: '极简轻享，零 GPU 负担',
+    dot: 'low',
+  },
+])
+
+const qualityButtonLabel = computed(() =>
+  qualityMode.value === 'auto'
+    ? `画质 · 自动(${tierLabelMap[effectiveTier.value]})`
+    : `画质 · ${tierLabelMap[effectiveTier.value]}`,
+)
+
+function selectQualityOption(mode: 'auto' | 'high' | 'medium' | 'low') {
+  setQualityMode(mode)
+  qualityMenuOpen.value = false
+}
+
+function handleDocumentPointerDown(event: PointerEvent) {
+  if (!qualityMenuOpen.value) return
+  const root = qualityDropdownRef.value
+  if (root && event.target instanceof Node && !root.contains(event.target)) {
+    qualityMenuOpen.value = false
+  }
+}
+
+function handleDocumentKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && qualityMenuOpen.value) {
+    qualityMenuOpen.value = false
+  }
+}
 
 const selectedIndex = ref(0)
 const hoveredIndex = ref<number | null>(null)
@@ -160,7 +223,7 @@ async function openDestination(panelIndex: number, targetView: AppView, targetHa
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-  if (isMobile.value || !rect || reduceMotion) {
+  if (isMobile.value || effectiveTier.value === 'low' || !rect || reduceMotion) {
     commitDestinationView(targetView, targetHash)
     return
   }
@@ -331,9 +394,15 @@ function returnToGuide() {
   currentView.value = 'guide'
 }
 
-onMounted(() => window.addEventListener('hashchange', syncViewFromHash))
+onMounted(() => {
+  window.addEventListener('hashchange', syncViewFromHash)
+  window.addEventListener('pointerdown', handleDocumentPointerDown)
+  window.addEventListener('keydown', handleDocumentKeydown)
+})
 onBeforeUnmount(() => {
   window.removeEventListener('hashchange', syncViewFromHash)
+  window.removeEventListener('pointerdown', handleDocumentPointerDown)
+  window.removeEventListener('keydown', handleDocumentKeydown)
   guideTransitionRun += 1
   guideAnimations.forEach((animation) => animation.cancel())
   guideAnimations = []
@@ -411,6 +480,41 @@ onBeforeUnmount(() => {
     </main>
 
     <p class="sr-only" aria-live="polite">{{ announcement }}</p>
+
+    <div ref="qualityDropdownRef" class="quality-dropdown">
+      <button
+        type="button"
+        class="quality-pill"
+        :class="[`is-${effectiveTier}`, { 'is-open': qualityMenuOpen }]"
+        aria-haspopup="listbox"
+        :aria-expanded="qualityMenuOpen"
+        @click="qualityMenuOpen = !qualityMenuOpen"
+      >
+        <span class="quality-pill__dot" aria-hidden="true" />
+        <span>{{ qualityButtonLabel }}</span>
+        <span class="quality-pill__chevron" aria-hidden="true">▾</span>
+      </button>
+
+      <div v-if="qualityMenuOpen" class="quality-menu" role="listbox" aria-label="画质档位选择">
+        <button
+          v-for="opt in qualityOptions"
+          :key="opt.id"
+          type="button"
+          role="option"
+          class="quality-menu__item"
+          :class="{ 'is-selected': qualityMode === opt.id }"
+          :aria-selected="qualityMode === opt.id"
+          @click="selectQualityOption(opt.id)"
+        >
+          <span class="quality-pill__dot" :class="`dot-${opt.dot}`" aria-hidden="true" />
+          <span class="quality-menu__text">
+            <span class="quality-menu__label">{{ opt.label }}</span>
+            <span class="quality-menu__desc">{{ opt.desc }}</span>
+          </span>
+          <span v-if="qualityMode === opt.id" class="quality-menu__check" aria-hidden="true">✓</span>
+        </button>
+      </div>
+    </div>
   </div>
 
   <div
@@ -470,6 +574,142 @@ onBeforeUnmount(() => {
   inset: 0;
   background: rgba(0, 0, 0, 0.55);
   pointer-events: none;
+}
+
+.quality-dropdown {
+  position: fixed;
+  z-index: 25;
+  top: 1rem;
+  right: 1.15rem;
+}
+
+.quality-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.44rem;
+  padding: 0.38rem 0.82rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(8, 12, 22, 0.56);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: rgba(236, 244, 255, 0.9);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
+}
+
+.quality-pill:hover,
+.quality-pill.is-open {
+  border-color: rgba(125, 249, 255, 0.58);
+  background: rgba(12, 20, 38, 0.84);
+  color: #ffffff;
+}
+
+.quality-pill__chevron {
+  font-size: 0.72rem;
+  opacity: 0.75;
+  transition: transform 0.2s ease;
+}
+
+.quality-pill.is-open .quality-pill__chevron {
+  transform: rotate(180deg);
+}
+
+.quality-pill__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.quality-pill.is-high .quality-pill__dot,
+.quality-pill__dot.dot-high {
+  background: #38e8ff;
+  box-shadow: 0 0 8px rgba(56, 232, 255, 0.85);
+}
+
+.quality-pill.is-medium .quality-pill__dot,
+.quality-pill__dot.dot-medium {
+  background: #fbbf24;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.85);
+}
+
+.quality-pill.is-low .quality-pill__dot,
+.quality-pill__dot.dot-low {
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.85);
+}
+
+.quality-menu {
+  position: absolute;
+  top: calc(100% + 0.45rem);
+  right: 0;
+  min-width: 212px;
+  padding: 0.35rem;
+  border-radius: 14px;
+  border: 1px solid rgba(125, 249, 255, 0.22);
+  background: rgba(7, 13, 28, 0.9);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.quality-menu__item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.52rem 0.65rem;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #e2efff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.quality-menu__item:hover {
+  background: rgba(56, 224, 255, 0.12);
+}
+
+.quality-menu__item.is-selected {
+  background: rgba(56, 224, 255, 0.18);
+  color: #ffffff;
+}
+
+.quality-menu__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.quality-menu__label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.quality-menu__desc {
+  font-size: 0.68rem;
+  color: rgba(168, 194, 226, 0.78);
+  line-height: 1.25;
+}
+
+.quality-menu__check {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #7df9ff;
 }
 
 .backdrop-enter-active {
