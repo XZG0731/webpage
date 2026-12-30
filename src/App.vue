@@ -230,6 +230,18 @@ async function openDestination(panelIndex: number, targetView: AppView, targetHa
     return
   }
 
+  // ThemeEffectCanvas is an async component; on the very first portal render it is still a
+  // placeholder, so .guide-portal__image would be missing and the whole transition would be
+  // skipped by the fallback below. Resolve its loader first (cached; no extra bundle cost).
+  const asyncCanvas = ThemeEffectCanvas as unknown as { __asyncLoader?: () => Promise<unknown> }
+  if (typeof asyncCanvas.__asyncLoader === 'function') {
+    try {
+      await asyncCanvas.__asyncLoader()
+    } catch {
+      // Fallback below will gracefully commit the destination if the canvas cannot load.
+    }
+  }
+
   const run = ++guideTransitionRun
   guideTransitionOpen = true
   portalItem.value = item
