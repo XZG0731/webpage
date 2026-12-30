@@ -63,10 +63,11 @@ npm run dev                  # 开发模式，默认 http://localhost:5173/
 常用生产命令：
 
 ```sh
-npm run build     # vue-tsc 类型检查 + Vite 生产构建
-npm run deploy    # 一键类型检查 + 构建 + 生成 .zst/.gz 预压缩 + 同步到 /var/www/webpage
-npm run monitor   # 纯 Node 启动 API 与静态服务（默认 0.0.0.0:8787，可用 HOST/PORT 覆盖）
-npm run preview   # 本地 Vite 预览构建产物
+npm run build       # vue-tsc 类型检查 + Vite 生产构建
+npm run precompress # 为 dist/ 中的文本资源生成 .zst/.gz 预压缩（不部署，可本地单独运行）
+npm run deploy      # 一键类型检查 + 构建 + 生成 .zst/.gz 预压缩 + 同步到 /var/www/webpage
+npm run monitor     # 纯 Node 启动 API 与静态服务（默认 0.0.0.0:8787，可用 HOST/PORT 覆盖）
+npm run preview     # 本地 Vite 预览构建产物
 ```
 
 ## 目录结构

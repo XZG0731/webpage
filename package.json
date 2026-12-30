@@ -10,6 +10,7 @@
     "monitor": "node server/monitor-server.ts",
     "deploy": "node scripts/deploy.mjs",
     "build-only": "vite build",
+    "precompress": "node scripts/precompress.mjs",
     "type-check": "vue-tsc --build"
   },
   "dependencies": {
