@@ -19,6 +19,7 @@ const MonitorHome = defineAsyncComponent(() => import('@/views/MonitorHome.vue')
 const NavigationHome = defineAsyncComponent(loadNavigationHome)
 const NewsHome = defineAsyncComponent(loadNewsHome)
 const ServicesHome = defineAsyncComponent(() => import('@/views/ServicesHome.vue'))
+const GachaHome = defineAsyncComponent(() => import('@/views/GachaHome.vue'))
 const TechHome = defineAsyncComponent(loadTechHome)
 
 const preloadedDestinations = new Set<string>()
@@ -114,7 +115,7 @@ const displayedIndex = computed(
 
 const displayedItem = computed(() => galleryItems[displayedIndex.value] ?? galleryItems[0]!)
 
-type AppView = 'gallery' | 'guide' | 'monitor' | 'history' | 'services' | 'tech' | 'news'
+type AppView = 'gallery' | 'guide' | 'monitor' | 'history' | 'services' | 'gacha' | 'tech' | 'news'
 
 function parseHash(): { view: AppView; historyEraId: string | null } {
   const path = window.location.hash.replace(/^#\/?/, '').replace(/\/$/, '')
@@ -123,6 +124,7 @@ function parseHash(): { view: AppView; historyEraId: string | null } {
   if (path === 'news') return { view: 'news', historyEraId: null }
   if (path === 'monitor') return { view: 'monitor', historyEraId: null }
   if (path === 'services') return { view: 'services', historyEraId: null }
+  if (path === 'gacha') return { view: 'gacha', historyEraId: null }
   if (path === 'history') return { view: 'history', historyEraId: null }
   if (path.startsWith('history/')) {
     const eraId = decodeURIComponent(path.slice('history/'.length))
@@ -426,6 +428,11 @@ onBeforeUnmount(() => {
   />
   <ServicesHome
     v-else-if="currentView === 'services'"
+    @back="returnToGuide"
+    @gallery="closeGuide"
+  />
+  <GachaHome
+    v-else-if="currentView === 'gacha'"
     @back="returnToGuide"
     @gallery="closeGuide"
   />

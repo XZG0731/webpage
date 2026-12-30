@@ -156,6 +156,12 @@ export const navCategories: readonly NavCategory[] = [
         lucideIcon: Compass,
         hint: 'Caddy · 青龙面板 · Redis · MySQL 等服务配置与状态',
       },
+      {
+        name: '星穹抽卡',
+        url: '#/gacha',
+        lucideIcon: Sparkles,
+        hint: '单抽 / 十连 · 5星保底 · 图鉴收集',
+      },
       { name: '状态监控', url: '#/monitor', lucideIcon: Gauge, hint: 'Linux 服务器 · 实时性能指标' },
       {
         name: '使用说明',
