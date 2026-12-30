@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import GalleryPanel from '@/components/GalleryPanel.vue'
-import ThemeEffectCanvas from '@/components/ThemeEffectCanvas.vue'
 import { useDevice } from '@/composables/useDevice'
 import { galleryItems, type GalleryItem } from '@/data/gallery'
 
@@ -10,6 +8,10 @@ const loadNavigationHome = () => import('@/views/NavigationHome.vue')
 const loadNewsHome = () => import('@/views/NewsHome.vue')
 const loadTechHome = () => import('@/views/TechHome.vue')
 
+// Desktop WebGL/Canvas gallery components are lazy-loaded so mobile never downloads or compiles WebGL shaders!
+const GalleryPanel = defineAsyncComponent(() => import('@/components/GalleryPanel.vue'))
+const ThemeEffectCanvas = defineAsyncComponent(() => import('@/components/ThemeEffectCanvas.vue'))
+const MobileGalleryHome = defineAsyncComponent(() => import('@/views/MobileGalleryHome.vue'))
 const QqMusicPlayer = defineAsyncComponent(() => import('@/components/QqMusicPlayer.vue'))
 const HistoryHome = defineAsyncComponent(loadHistoryHome)
 const MonitorHome = defineAsyncComponent(() => import('@/views/MonitorHome.vue'))
@@ -357,6 +359,11 @@ onBeforeUnmount(() => {
     v-else-if="currentView === 'services'"
     @back="returnToGuide"
     @gallery="closeGuide"
+  />
+  <MobileGalleryHome
+    v-else-if="isMobile"
+    :items="galleryItems"
+    @select="selectPanel"
   />
 
   <div

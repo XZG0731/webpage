@@ -3717,6 +3717,11 @@ function drawFrame(now: number) {
     return
   }
 
+  if (gallery && mobileInitTimer !== null) {
+    // Waiting for staggered mobile WebGL mount: avoid burning CPU on temporary 2D fallback
+    return
+  }
+
   if (gallery && sceneCanvas && sceneW > 0 && sceneH > 0) {
     // Center-crop blit from pre-rendered panorama (0 rebuilds during hover expand!)
     const srcW = Math.min(sceneW, width)
@@ -3758,7 +3763,8 @@ function drawFrame(now: number) {
 function loop(now: number) {
   rafId = null
   if (document.hidden) return
-  const minInterval = props.active ? 0 : 32
+  const mobile = isMobileDevice()
+  const minInterval = mobile ? (props.active ? 28 : 125) : props.active ? 0 : 32
   if (now - lastRenderTime >= minInterval) {
     lastRenderTime = now
     drawFrame(now)
@@ -3784,6 +3790,10 @@ function stopLoop() {
   }
 }
 
+let lastGlW = 0
+let lastGlH = 0
+let mobileInitTimer: number | null = null
+
 function syncCanvasSize() {
   const container = containerRef.value
   const canvas = canvasRef.value
@@ -3791,21 +3801,35 @@ function syncCanvasSize() {
   const rect = container.getBoundingClientRect()
   const nextW = Math.max(1, Math.round(rect.width))
   const nextH = Math.max(1, Math.round(rect.height))
-  const nextDpr = isMobileDevice() ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)
-  if (nextW === width && nextH === height && nextDpr === dpr) return
+  const mobile = isMobileDevice()
+  const nextDpr = mobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)
+  const glScale = mobile ? (props.active ? 0.58 : 0.4) : 1
+  const nextGlW = Math.max(1, Math.round(nextW * nextDpr * glScale))
+  const nextGlH = Math.max(1, Math.round(nextH * nextDpr * glScale))
+  if (
+    nextW === width &&
+    nextH === height &&
+    nextDpr === dpr &&
+    nextGlW === lastGlW &&
+    nextGlH === lastGlH
+  ) {
+    return
+  }
   width = nextW
   height = nextH
   dpr = nextDpr
+  lastGlW = nextGlW
+  lastGlH = nextGlH
   canvas.width = Math.round(width * dpr)
   canvas.height = Math.round(height * dpr)
-  glRenderer?.resize(width * dpr, height * dpr)
+  glRenderer?.resize(nextGlW, nextGlH)
 
   // Only rebuild the static offscreen panorama if WebGL isn't active OR for sceneW reference
   const desiredSceneW = isGalleryTheme(props.theme)
     ? Math.max(width, Math.round((window.innerWidth || 1280) * 0.65))
     : width
 
-  if (glRenderer && isGalleryTheme(props.theme)) {
+  if ((glRenderer || mobileInitTimer !== null) && isGalleryTheme(props.theme)) {
     sceneW = desiredSceneW
     sceneH = height
   } else {
@@ -3851,6 +3875,15 @@ watch(
   },
 )
 
+watch(
+  () => props.active,
+  () => {
+    if (isMobileDevice()) {
+      syncCanvasSize()
+    }
+  },
+)
+
 onMounted(() => {
   const container = containerRef.value
   const canvas = canvasRef.value
@@ -3858,12 +3891,40 @@ onMounted(() => {
   ensureSprites()
 
   const gallery = isGalleryTheme(props.theme)
-  if (gallery && glCanvasRef.value) {
+  const mobile = isMobileDevice()
+
+  const mountWebGL = () => {
+    if (glRenderer || !gallery || !glCanvasRef.value) return
     glRenderer = createGalleryWebGLRenderer(glCanvasRef.value, props.theme as GalleryShaderTheme)
+    if (glRenderer) {
+      lastGlW = 0
+      lastGlH = 0
+      syncCanvasSize()
+    }
+  }
+
+  // On mobile, stagger inactive panel WebGL shader compilation so first paint is instant (<200ms)
+  if (gallery && glCanvasRef.value) {
+    if (!mobile || props.active) {
+      mountWebGL()
+    } else {
+      const staggerOrder: Record<string, number> = {
+        nature: 0,
+        technology: 140,
+        journey: 280,
+        history: 420,
+        courage: 560,
+      }
+      const delay = staggerOrder[props.theme] ?? 200
+      mobileInitTimer = window.setTimeout(() => {
+        mobileInitTimer = null
+        mountWebGL()
+      }, delay)
+    }
   }
 
   // Use alpha:true when compositing 2D hero foreground over WebGL shader
-  ctx = canvas.getContext('2d', { alpha: Boolean(glRenderer) })
+  ctx = canvas.getContext('2d', { alpha: gallery })
   startTime = performance.now()
   lastFrameTime = startTime
   initSceneData()
@@ -3876,6 +3937,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (mobileInitTimer !== null) {
+    window.clearTimeout(mobileInitTimer)
+    mobileInitTimer = null
+  }
   stopLoop()
   resizeObserver?.disconnect()
   resizeObserver = null
