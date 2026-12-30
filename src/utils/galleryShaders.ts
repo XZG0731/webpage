@@ -399,43 +399,73 @@ void main() {
 // ----------------------------------------------------------------------------
 const SHADER_JOURNEY = `${COMMON_GLSL}
 vec3 renderSunsetSky(vec2 uv, vec2 p, float t, vec2 m) {
-  vec2 sunPos = vec2(0.02, 0.08) + m * 0.04;
+  vec2 sunPos = vec2(0.02, 0.072) + m * 0.035;
   float sunDist = length(p - sunPos);
 
-  // Rich Rayleigh/Mie twilight gradient (deep violet-indigo zenith -> rose -> apricot -> golden horizon)
+  // Rich Rayleigh/Mie twilight gradient (deep starry indigo -> plum -> coral -> molten gold)
   float y = clamp((uv.y - 0.29) / 0.71, 0.0, 1.0);
-  vec3 zenith = vec3(0.035, 0.045, 0.16);
-  vec3 midSky = vec3(0.34, 0.14, 0.34);
-  vec3 lowSky = vec3(0.92, 0.42, 0.26);
-  vec3 horizonGlow = vec3(1.0, 0.78, 0.42);
+  vec3 zenith = vec3(0.035, 0.052, 0.20);
+  vec3 midSky = vec3(0.28, 0.13, 0.36);
+  vec3 lowSky = vec3(0.78, 0.26, 0.24);
+  vec3 horizonGlow = vec3(0.90, 0.34, 0.10);
 
-  vec3 sky = mix(horizonGlow, lowSky, smoothstep(0.0, 0.24, y));
-  sky = mix(sky, midSky, smoothstep(0.18, 0.58, y));
-  sky = mix(sky, zenith, smoothstep(0.52, 1.0, y));
+  vec3 sky = mix(horizonGlow, lowSky, smoothstep(0.0, 0.20, y));
+  sky = mix(sky, midSky, smoothstep(0.16, 0.56, y));
+  sky = mix(sky, zenith, smoothstep(0.50, 1.0, y));
 
-  // Soft warm solar scatter + crisp golden sun disc (no blinding white flash during warp)
-  sky += vec3(1.0, 0.62, 0.28) * exp(-sunDist * 2.6) * 0.58;
-  sky += vec3(1.0, 0.88, 0.58) * smoothstep(0.072, 0.052, sunDist) * 1.35;
+  // Broad atmospheric bloom + soft golden corona around the low sun
+  sky += vec3(1.0, 0.34, 0.08) * exp(-sunDist * 3.4) * 0.32;
+  sky += vec3(1.0, 0.54, 0.14) * exp(-sunDist * 9.5) * 0.42;
+  // Crepuscular shafts fanning through the clouds
+  float sunAng = atan(p.y - sunPos.y, p.x - sunPos.x);
+  float rays = pow(0.5 + 0.5 * sin(sunAng * 13.0 + sin(sunAng * 5.0 + t * 0.06) * 0.9 + t * 0.04), 7.0);
+  sky += vec3(1.0, 0.62, 0.20) * rays * exp(-sunDist * 2.3) * smoothstep(0.03, 0.18, sunDist) * 0.18;
+  // Crisp molten-gold sun disc with a bright amber limb and soft outer corona
+  sky += vec3(1.0, 0.34, 0.06) * exp(-abs(sunDist - 0.052) * 20.0) * 0.72;
+  sky += vec3(1.0, 0.36, 0.06) * smoothstep(0.052, 0.045, sunDist) * 0.92;
+  sky += vec3(1.0, 0.65, 0.18) * smoothstep(0.044, 0.036, sunDist) * 0.34;
 
   // Delicate twilight stars near the upper indigo sky
-  float starMask = smoothstep(0.42, 0.85, y);
-  sky += vec3(1.0, 0.94, 0.85) * starLayer(p + m * 0.02, 24.0, 0.92, t) * starMask * 0.72;
+  float starMask = smoothstep(0.48, 0.88, y);
+  sky += vec3(1.0, 0.94, 0.85) * starLayer(p + m * 0.02, 24.0, 0.92, t) * starMask * 0.78;
 
-  // Multi-layered volumetric FBM sunset clouds with golden silver-lining
-  vec2 clUv = vec2(p.x * 1.65 - t * (0.035 + uWarp * 0.28), p.y * 3.1 - uWarp * 0.12);
-  float c1 = fbm(clUv);
-  float c2 = fbm(clUv * 1.85 + vec2(3.2, -t * 0.025));
-  float cloud = smoothstep(0.42, 0.78, c1 * 0.68 + c2 * 0.42);
-  float cloudMask = smoothstep(0.02, 0.2, y) * smoothstep(0.95, 0.35, y);
-  // Sunlit underside vs twilight shadowed top
-  float rimLight = exp(-sunDist * 2.4) * smoothstep(0.35, 0.75, c2);
-  vec3 cloudShadow = vec3(0.18, 0.09, 0.22);
-  vec3 cloudLit = vec3(1.0, 0.64, 0.38);
-  vec3 cloudRim = vec3(1.0, 0.9, 0.62);
-  vec3 cloudCol = mix(cloudShadow, cloudLit, clamp(0.35 + (1.0 - y) * 0.65, 0.0, 1.0));
-  cloudCol = mix(cloudCol, cloudRim, rimLight * 0.85);
-  sky = mix(sky, cloudCol, cloud * cloudMask * 0.78);
+  // Sculpted billowing sunset cloud banks with backlit silver-gold rims
+  float drift = t * 0.012 + uWarp * 0.16;
+  vec2 cq = vec2(p.x - drift, p.y);
+  float nBig = fbm(cq * 3.2 + vec2(1.7, 0.4));
+  float nFine = fbm(cq * 7.8 + vec2(4.3, -t * 0.02));
+  float turbulence = (nBig - 0.5) * 1.20 + (nFine - 0.5) * 0.36;
 
+  // Asymmetric cumulus clusters drifting at different heights, keeping a clear pocket around the sun
+  float b1 = smoothstep(1.05, 0.48, length((cq - vec2(-0.64, 0.40)) / vec2(0.42, 0.13)) + turbulence);
+  float b2 = smoothstep(1.05, 0.48, length((cq - vec2(0.60, 0.44)) / vec2(0.36, 0.12)) + turbulence);
+  float b3 = smoothstep(1.0, 0.42, length((cq - vec2(-0.26, 0.17)) / vec2(0.26, 0.062)) + turbulence * 0.9);
+  float b4 = smoothstep(1.0, 0.42, length((cq - vec2(0.46, 0.15)) / vec2(0.20, 0.05)) + turbulence * 0.9);
+  float cloud = clamp(max(max(b1, b2), max(b3 * 0.90, b4 * 0.84)), 0.0, 1.0);
+
+  // Wispy high cirrus & warm horizon stratocumulus streaks
+  float cirrus = smoothstep(0.54, 0.78, fbm(vec2(cq.x * 2.4, cq.y * 8.0 + nBig * 0.4)));
+  cirrus *= smoothstep(0.34, 0.68, y) * smoothstep(0.98, 0.62, y);
+  float streak = smoothstep(0.52, 0.76, fbm(vec2(cq.x * 3.6, cq.y * 22.0)));
+  streak *= exp(-abs(p.y - 0.055) * 16.0) * smoothstep(0.03, 0.14, y) * smoothstep(0.09, 0.26, sunDist);
+
+  // Shadowed cloud tops vs glowing peach undersides vs bright silver-gold rims near the sun
+  float sunFacing = exp(-sunDist * 1.65);
+  float bottomLight = smoothstep(0.55, 0.08, y);
+  vec3 cloudShadow = vec3(0.24, 0.11, 0.30);
+  vec3 cloudLit = vec3(1.0, 0.52, 0.30);
+  vec3 cloudRim = vec3(1.0, 0.88, 0.62);
+  vec3 cloudCol = mix(cloudShadow, cloudLit, clamp(0.26 + bottomLight * 0.62 + sunFacing * 0.32, 0.0, 1.0));
+  // Internal billow texture & shadowed cloud crowns
+  cloudCol *= 0.78 + 0.42 * nBig + 0.16 * nFine;
+  cloudCol = mix(cloudCol, cloudShadow, smoothstep(0.52, 0.90, y) * cloud * 0.42);
+  // Silver lining on lower, sun-facing edges only (avoid a uniform outline)
+  float edge = smoothstep(0.06, 0.38, cloud) * (1.0 - smoothstep(0.60, 0.96, cloud));
+  float rim = edge * bottomLight * (0.14 + sunFacing * 0.58);
+  cloudCol = mix(cloudCol, cloudRim, clamp(rim, 0.0, 0.62));
+
+  sky = mix(sky, vec3(1.0, 0.80, 0.60), cirrus * 0.24 + streak * 0.30);
+  sky = mix(sky, cloudCol, cloud * 0.94);
   return sky;
 }
 
@@ -462,6 +492,34 @@ float oceanHeight(vec2 xz, float t, float detailAtten) {
   return h;
 }
 
+float islandProfile(vec2 uv, float horizon, float cx, float halfW, float peakH, float seed) {
+  float dx = (uv.x - cx) / halfW;
+  // Asymmetric main summit with a lower rocky shoulder
+  float main = max(0.0, 1.0 - pow((dx + 0.16 * sin(seed * 2.1)) / 0.92, 2.0));
+  float shoulder = 0.44 * max(0.0, 1.0 - pow((dx - 0.48) / 0.44, 2.0));
+  float base = max(main, shoulder);
+  // Multi-octave craggy ridge silhouette
+  float crags = 0.84
+    + 0.12 * sin(uv.x * (42.0 + seed * 11.0) + seed * 3.1)
+    + 0.06 * sin(uv.x * (97.0 + seed * 17.0) - seed * 1.7)
+    + 0.05 * noise(vec2(uv.x * 120.0, seed * 5.0));
+  float height = peakH * pow(base, 1.25) * crags;
+  return 1.0 - smoothstep(height - 0.0009, height + 0.0009, uv.y - horizon);
+}
+
+float islandChain(vec2 uv, float horizon) {
+  return max(
+    max(
+      islandProfile(uv, horizon, 0.10, 0.105, 0.058, 1.0),
+      islandProfile(uv, horizon, 0.28, 0.062, 0.030, 2.0)
+    ),
+    max(
+      islandProfile(uv, horizon, 0.72, 0.078, 0.036, 3.0),
+      islandProfile(uv, horizon, 0.91, 0.120, 0.072, 4.0)
+    )
+  );
+}
+
 void main() {
   vec2 uv = vUv;
   float aspect = uRes.x / max(uRes.y, 1.0);
@@ -476,6 +534,21 @@ void main() {
   vec3 col;
   if (uv.y >= horizon) {
     col = renderSunsetSky(uv, warpP, uTime, m);
+
+    // Distant island chain resting on the glowing horizon
+    float isl = islandChain(uv, horizon);
+    float islHeight = max(0.0, uv.y - horizon);
+    float islDepth = smoothstep(0.0, 0.055, islHeight);
+    vec3 islCol = mix(vec3(0.32, 0.16, 0.26), vec3(0.12, 0.06, 0.17), islDepth);
+    col = mix(col, islCol, isl * 0.92);
+    // Misty golden haze softening the island bases
+    col = mix(col, vec3(1.0, 0.64, 0.30), isl * (1.0 - islDepth) * 0.22);
+    // Warm sunlit rim tracing the craggy crests
+    float sunProx = exp(-abs(uv.x - 0.52) * 2.6);
+    col += vec3(1.0, 0.66, 0.30) * isl * (1.0 - isl) * 4.0 * (0.16 + sunProx * 0.24);
+
+    // Luminous horizon haze band
+    col += vec3(1.0, 0.68, 0.36) * exp(-(uv.y - horizon) * 26.0) * 0.28;
   } else {
     // Physically-based 3D perspective ocean plane intersection
     float depth = clamp((horizon - uv.y) / horizon, 0.001, 1.0);
@@ -508,44 +581,56 @@ void main() {
     // True Schlick Fresnel (F0 = 0.02)
     float NdotV = max(dot(N, V), 0.0);
     float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
-    fresnel = clamp(mix(0.18, 0.96, fresnel), 0.0, 1.0);
+    fresnel = clamp(mix(0.22, 0.96, fresnel), 0.0, 1.0);
 
     // Reflected twilight sky & golden clouds along wave-tilted ray
     vec2 reflP = vec2(warpP.x + N.x * (0.35 + depth * 0.55), max(0.002, abs(warpP.y) * 1.15 + N.z * 0.28));
     vec2 reflUv = vec2(uv.x, clamp(horizon + reflP.y, horizon, 1.0));
     vec3 skyRefl = renderSunsetSky(reflUv, reflP, uTime, m);
 
-    // Deep twilight ocean water body + backlit golden-amber subsurface scattering (SSS) in wave crests
-    vec2 sunPos = vec2(0.02, 0.08) + m * 0.04;
+    // Deep twilight indigo water body + backlit golden subsurface scattering in wave crests
+    vec2 sunPos = vec2(0.02, 0.072) + m * 0.035;
     vec3 sunDir = normalize(vec3(sunPos.x, sunPos.y + 0.06, 1.22));
-    vec3 deepSea = mix(vec3(0.045, 0.055, 0.155), vec3(0.015, 0.022, 0.072), depth);
+    vec3 deepSea = mix(vec3(0.048, 0.052, 0.165), vec3(0.012, 0.020, 0.078), depth);
     float backLit = pow(max(dot(V, -sunDir), 0.0), 2.5);
     float crestFactor = smoothstep(0.045, 0.125, hC);
-    vec3 sssCol = mix(vec3(0.14, 0.36, 0.44), vec3(0.95, 0.48, 0.22), clamp(backLit * 1.4, 0.0, 1.0));
-    vec3 waterBody = deepSea + sssCol * crestFactor * (0.48 + backLit * 0.65) * (0.55 + detailAtten * 0.45);
+    vec3 sssCol = mix(vec3(0.14, 0.34, 0.48), vec3(1.0, 0.52, 0.22), clamp(backLit * 1.5, 0.0, 1.0));
+    vec3 waterBody = deepSea + sssCol * crestFactor * (0.52 + backLit * 0.72) * (0.55 + detailAtten * 0.45);
 
-    col = mix(waterBody, skyRefl * 0.92, fresnel);
+    col = mix(waterBody, skyRefl * 0.84, fresnel * 0.88);
 
     // Dual-lobe Makoto Shinkai diamond sun-glitter across tilted wave facets
     float RdotS = max(dot(R, sunDir), 0.0);
     float specDiamond = pow(RdotS, 340.0);
     float specGold = pow(RdotS, 34.0);
     float specWarm = pow(RdotS, 8.0);
-    col += vec3(1.0, 0.96, 0.82) * specDiamond * 3.4 * (0.55 + detailAtten * 0.75);
-    col += vec3(1.0, 0.76, 0.38) * specGold * 0.88;
-    col += vec3(1.0, 0.52, 0.26) * specWarm * 0.24;
+    float glitterPath = exp(-abs(warpP.x - sunPos.x) * (2.2 + depth * 2.2)) * (0.35 + 0.65 * crestFactor);
+    float sparkle = 0.6 + 0.4 * noise(worldXZ * 14.0 + vec2(0.0, uTime * 2.4));
+    col += vec3(1.0, 0.96, 0.82) * specDiamond * 4.2 * (0.55 + detailAtten * 0.75);
+    col += vec3(1.0, 0.76, 0.34) * specGold * (1.05 + glitterPath * 1.1) * sparkle;
+    col += vec3(1.0, 0.50, 0.20) * specWarm * (0.22 + glitterPath * 0.75);
+
+    // Shimmering golden sun-road gliding toward the viewer across the swell
+    float road = exp(-abs(warpP.x - sunPos.x) * (3.6 + depth * 3.2));
+    float roadBreak = smoothstep(0.28, 0.72, noise(vec2(worldXZ.x * 4.2, worldXZ.y * 8.5 + uTime * 1.6)));
+    col += vec3(1.0, 0.64, 0.20) * road * (0.36 + roadBreak * 0.85) * (0.40 + depth * 0.60);
 
     // Delicate backlit golden seafoam micro-edge on the highest foreground wave crests
     float foamMask = smoothstep(0.112, 0.142, hC) * detailAtten * (0.55 + 0.45 * noise(worldXZ * 9.0));
-    col += vec3(1.0, 0.86, 0.68) * foamMask * 0.32;
+    col += vec3(1.0, 0.86, 0.68) * foamMask * 0.34;
+
+    // Ripple-broken mirrored island silhouettes just below the horizon
+    float rippleShift = sin(uv.y * 210.0 + uTime * 2.6) * 0.0026 * smoothstep(0.0, 0.07, depth);
+    float islMirror = islandChain(vec2(uv.x + rippleShift, 2.0 * horizon - uv.y), horizon);
+    col = mix(col, vec3(0.14, 0.07, 0.18), islMirror * exp(-depth * 16.0) * 0.52);
 
     // Warm horizon haze reflection blend
-    float hHaze = exp(-depth * 15.0);
-    col = mix(col, vec3(1.0, 0.74, 0.42), hHaze * 0.36);
+    float hHaze = exp(-depth * 18.0);
+    col = mix(col, vec3(1.0, 0.66, 0.30), hHaze * 0.26);
   }
 
-  float vig = 1.0 - dot((uv - 0.5) * vec2(0.82, 0.92), (uv - 0.5) * vec2(0.82, 0.92)) * 0.6;
-  col = acesToneMap(col * vig * 1.08);
+  float vig = 1.0 - dot((uv - 0.5) * vec2(0.82, 0.92), (uv - 0.5) * vec2(0.82, 0.92)) * 0.58;
+  col = acesToneMap(col * vig * 1.18);
   gl_FragColor = vec4(col, 1.0);
 }
 `

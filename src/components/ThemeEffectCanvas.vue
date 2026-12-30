@@ -610,12 +610,9 @@ function initSceneData() {
     ['#b56576', '#e56b6f', '#eaac8b'],
   ]
   const balloonSpecs = [
-    { x: 0.26, y: 0.32, scale: 1.05, speedX: 0.007 },
-    { x: 0.68, y: 0.25, scale: 0.85, speedX: 0.0055 },
-    { x: 0.48, y: 0.42, scale: 0.62, speedX: 0.0045 },
-    { x: 0.78, y: 0.46, scale: 0.48, speedX: 0.0038 },
-    { x: 0.16, y: 0.48, scale: 0.54, speedX: 0.0042 },
-    { x: 0.38, y: 0.22, scale: 0.42, speedX: 0.0032 },
+    { x: 0.24, y: 0.30, scale: 1.05, speedX: 0.006 },
+    { x: 0.70, y: 0.24, scale: 0.78, speedX: 0.0048 },
+    { x: 0.50, y: 0.43, scale: 0.46, speedX: 0.0036 },
   ]
   for (let i = 0; i < balloonSpecs.length; i++) {
     const sp = balloonSpecs[i]!
@@ -894,6 +891,57 @@ function paintCloudBank(
   c.ellipse(cx - rx * 0.48, cy + ry * 0.12, rx * 0.62, ry * 0.78, 0, 0, Math.PI * 2)
   c.ellipse(cx + rx * 0.5, cy + ry * 0.15, rx * 0.58, ry * 0.72, 0, 0, Math.PI * 2)
   c.fill()
+}
+
+function paintSunsetCloudBank(
+  c: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  litColor: string,
+  shadowColor: string,
+  rimColor: string,
+) {
+  c.save()
+  const body = c.createRadialGradient(cx, cy - ry * 0.3, rx * 0.08, cx, cy, rx * 1.12)
+  body.addColorStop(0, shadowColor)
+  body.addColorStop(0.62, shadowColor)
+  body.addColorStop(1, 'rgba(0,0,0,0)')
+  c.fillStyle = body
+  c.beginPath()
+  c.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2)
+  c.fill()
+
+  const lobes = [
+    { dx: -0.42, dy: 0.08, s: 0.60 },
+    { dx: 0.0, dy: -0.06, s: 0.76 },
+    { dx: 0.44, dy: 0.10, s: 0.56 },
+  ]
+  for (const lobe of lobes) {
+    const lx = cx + rx * lobe.dx
+    const ly = cy + ry * lobe.dy
+    const lr = rx * lobe.s
+    const grad = c.createRadialGradient(lx, ly + ry * 0.32, lr * 0.06, lx, ly, lr)
+    grad.addColorStop(0, litColor)
+    grad.addColorStop(0.55, shadowColor)
+    grad.addColorStop(1, 'rgba(0,0,0,0)')
+    c.fillStyle = grad
+    c.beginPath()
+    c.ellipse(lx, ly, lr * 0.92, ry * 1.05, 0, 0, Math.PI * 2)
+    c.fill()
+  }
+
+  c.globalCompositeOperation = 'lighter'
+  const rim = c.createLinearGradient(cx, cy + ry * 0.1, cx, cy + ry * 1.05)
+  rim.addColorStop(0, 'rgba(0,0,0,0)')
+  rim.addColorStop(0.55, rimColor)
+  rim.addColorStop(1, 'rgba(0,0,0,0)')
+  c.fillStyle = rim
+  c.beginPath()
+  c.ellipse(cx, cy + ry * 0.48, rx * 0.72, ry * 0.34, 0, 0, Math.PI * 2)
+  c.fill()
+  c.restore()
 }
 
 // Detailed Architectural Building helper for Technology skyline
@@ -1332,50 +1380,112 @@ function buildStaticScene() {
     c.fillStyle = sunHalo
     c.fillRect(0, 0, w, horizonY)
 
-    c.fillStyle = '#fff9e6'
+    const corona = c.createRadialGradient(sunX, sunY, sunR * 0.5, sunX, sunY, sunR * 3.6)
+    corona.addColorStop(0, 'rgba(255, 216, 128, 0.78)')
+    corona.addColorStop(0.3, 'rgba(255, 148, 72, 0.36)')
+    corona.addColorStop(1, 'rgba(255, 110, 60, 0)')
+    c.fillStyle = corona
+    c.beginPath()
+    c.arc(sunX, sunY, sunR * 3.6, 0, Math.PI * 2)
+    c.fill()
+
+    const sunDisc = c.createRadialGradient(sunX, sunY - sunR * 0.2, sunR * 0.08, sunX, sunY, sunR)
+    sunDisc.addColorStop(0, '#fff5d0')
+    sunDisc.addColorStop(0.5, '#ffd27a')
+    sunDisc.addColorStop(1, '#ff9c48')
+    c.fillStyle = sunDisc
     c.beginPath()
     c.arc(sunX, sunY, sunR, 0, Math.PI * 2)
     c.fill()
 
-    paintCloudBank(c, w * 0.24, h * 0.26, w * 0.2, h * 0.045, 'rgba(255, 198, 150, 0.45)', 'rgba(88, 48, 92, 0.35)')
-    paintCloudBank(c, w * 0.76, h * 0.3, w * 0.22, h * 0.05, 'rgba(255, 212, 155, 0.5)', 'rgba(98, 52, 90, 0.35)')
-    paintCloudBank(c, w * 0.48, h * 0.16, w * 0.16, h * 0.032, 'rgba(255, 185, 160, 0.32)', 'rgba(54, 42, 88, 0.25)')
-    paintCloudBank(c, w * 0.16, h * 0.54, w * 0.24, h * 0.038, 'rgba(255, 220, 145, 0.58)', 'rgba(180, 92, 85, 0.38)')
-    paintCloudBank(c, w * 0.84, h * 0.56, w * 0.22, h * 0.036, 'rgba(255, 225, 150, 0.55)', 'rgba(170, 86, 82, 0.36)')
+    paintSunsetCloudBank(c, w * 0.24, h * 0.26, w * 0.2, h * 0.05, 'rgba(255, 196, 142, 0.62)', 'rgba(84, 44, 92, 0.42)', 'rgba(255, 224, 160, 0.5)')
+    paintSunsetCloudBank(c, w * 0.76, h * 0.3, w * 0.22, h * 0.055, 'rgba(255, 210, 150, 0.66)', 'rgba(94, 48, 90, 0.42)', 'rgba(255, 230, 168, 0.52)')
+    paintSunsetCloudBank(c, w * 0.48, h * 0.16, w * 0.16, h * 0.036, 'rgba(255, 178, 152, 0.44)', 'rgba(54, 40, 88, 0.32)', 'rgba(255, 206, 166, 0.34)')
+    paintSunsetCloudBank(c, w * 0.16, h * 0.54, w * 0.24, h * 0.042, 'rgba(255, 220, 140, 0.7)', 'rgba(168, 82, 84, 0.44)', 'rgba(255, 232, 166, 0.58)')
+    paintSunsetCloudBank(c, w * 0.84, h * 0.56, w * 0.22, h * 0.04, 'rgba(255, 224, 146, 0.68)', 'rgba(160, 78, 82, 0.42)', 'rgba(255, 234, 170, 0.56)')
 
-    const drawHeadland = (pts: [number, number][], fill: string) => {
+    const drawDistantIsland = (
+      cx: number,
+      halfW: number,
+      peakH: number,
+      fillTop: string,
+      fillBase: string,
+      rim: string,
+      seed: number,
+    ) => {
+      const x0 = (cx - halfW) * w
+      const x1 = (cx + halfW) * w
+      const profileAt = (u: number) => {
+        const dx = (u - 0.5) * 2
+        const main = Math.max(0, 1 - Math.pow((dx + 0.16 * Math.sin(seed * 2.1)) / 0.92, 2))
+        const shoulder = 0.44 * Math.max(0, 1 - Math.pow((dx - 0.48) / 0.44, 2))
+        const base = Math.max(main, shoulder)
+        const crags =
+          0.84 +
+          0.12 * Math.sin(u * 18 + seed * 3.1) +
+          0.06 * Math.sin(u * 41 - seed * 1.7) +
+          0.04 * Math.sin(u * 73 + seed)
+        return peakH * h * Math.pow(base, 1.25) * crags
+      }
+      const g = c.createLinearGradient(0, horizonY - peakH * h, 0, horizonY)
+      g.addColorStop(0, fillTop)
+      g.addColorStop(1, fillBase)
       c.beginPath()
-      pts.forEach(([px, py], idx) => {
-        if (idx === 0) c.moveTo(px * w, py * h)
-        else c.lineTo(px * w, py * h)
-      })
+      c.moveTo(x0, horizonY)
+      const steps = 56
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps
+        c.lineTo(x0 + u * (x1 - x0), horizonY - profileAt(u))
+      }
+      c.lineTo(x1, horizonY)
       c.closePath()
-      c.fillStyle = fill
+      c.fillStyle = g
       c.fill()
+      c.strokeStyle = rim
+      c.lineWidth = 1.1
+      c.stroke()
     }
-    drawHeadland([[0, 0.71], [0, 0.62], [0.18, 0.64], [0.34, 0.69], [0.42, 0.71]], 'rgba(62, 34, 62, 0.78)')
-    drawHeadland([[1, 0.71], [1, 0.6], [0.82, 0.63], [0.68, 0.68], [0.58, 0.71]], 'rgba(56, 30, 58, 0.82)')
+    drawDistantIsland(0.10, 0.105, 0.058, 'rgba(30, 14, 40, 0.94)', 'rgba(72, 38, 64, 0.78)', 'rgba(255, 196, 126, 0.45)', 1)
+    drawDistantIsland(0.28, 0.062, 0.030, 'rgba(48, 26, 54, 0.78)', 'rgba(90, 48, 68, 0.58)', 'rgba(255, 196, 130, 0.34)', 2)
+    drawDistantIsland(0.72, 0.078, 0.036, 'rgba(44, 24, 52, 0.84)', 'rgba(88, 46, 68, 0.62)', 'rgba(255, 196, 130, 0.36)', 3)
+    drawDistantIsland(0.91, 0.120, 0.072, 'rgba(26, 12, 36, 0.96)', 'rgba(68, 34, 60, 0.80)', 'rgba(255, 192, 122, 0.46)', 4)
 
     const sea = c.createLinearGradient(0, horizonY, 0, h)
-    sea.addColorStop(0, '#c8644a')
-    sea.addColorStop(0.24, '#6e324a')
-    sea.addColorStop(0.62, '#281a38')
-    sea.addColorStop(1, '#0e0c1e')
+    sea.addColorStop(0, '#c26a45')
+    sea.addColorStop(0.24, '#5a2c48')
+    sea.addColorStop(0.62, '#221938')
+    sea.addColorStop(1, '#0c0c20')
     c.fillStyle = sea
     c.fillRect(0, horizonY, w, h - horizonY)
 
-    const sunRef = c.createLinearGradient(sunX, horizonY, sunX, h)
-    sunRef.addColorStop(0, 'rgba(255, 236, 168, 0.78)')
-    sunRef.addColorStop(0.45, 'rgba(255, 168, 92, 0.34)')
-    sunRef.addColorStop(1, 'rgba(255, 130, 80, 0)')
+    const drawIslandReflection = (cx: number, halfW: number, peakH: number) => {
+      c.save()
+      c.strokeStyle = 'rgba(28, 14, 36, 0.85)'
+      c.lineWidth = 1.4
+      for (let i = 0; i < 7; i++) {
+        const frac = i / 7
+        const y = horizonY + 2 + frac * peakH * h * 1.3
+        const width = halfW * w * (1 - frac * 0.52) * (0.8 + 0.2 * Math.sin(i * 2.1 + cx * 10))
+        const offset = Math.sin(i * 3.7 + cx * 13) * 5
+        c.globalAlpha = 0.24 * (1 - frac)
+        c.beginPath()
+        c.moveTo(cx * w - width * 0.5 + offset, y)
+        c.lineTo(cx * w + width * 0.5 + offset, y)
+        c.stroke()
+      }
+      c.restore()
+    }
+    drawIslandReflection(0.10, 0.105, 0.058)
+    drawIslandReflection(0.28, 0.062, 0.030)
+    drawIslandReflection(0.72, 0.078, 0.036)
+    drawIslandReflection(0.91, 0.120, 0.072)
+
+    const sunRef = c.createRadialGradient(sunX, horizonY + h * 0.04, sunR * 0.25, sunX, horizonY + h * 0.2, sunR * 4.8)
+    sunRef.addColorStop(0, 'rgba(255, 224, 136, 0.7)')
+    sunRef.addColorStop(0.45, 'rgba(255, 154, 76, 0.3)')
+    sunRef.addColorStop(1, 'rgba(255, 130, 70, 0)')
     c.fillStyle = sunRef
-    c.beginPath()
-    c.moveTo(sunX - sunR * 0.9, horizonY)
-    c.lineTo(sunX + sunR * 0.9, horizonY)
-    c.lineTo(sunX + sunR * 2.8, h)
-    c.lineTo(sunX - sunR * 2.8, h)
-    c.closePath()
-    c.fill()
+    c.fillRect(sunX - sunR * 4.8, horizonY, sunR * 9.6, h - horizonY)
     return
   }
 
@@ -2678,6 +2788,7 @@ function drawRealisticBalloon(
   r: number,
   palette: [string, string, string],
   burnerGlow: number,
+  rimSide = 1,
 ) {
   c.save()
   c.translate(x, y)
@@ -2685,8 +2796,8 @@ function drawRealisticBalloon(
   const basketY = r * 1.48
   const basketW = r * 0.34
   const basketH = r * 0.26
-  c.strokeStyle = 'rgba(40, 22, 24, 0.72)'
-  c.lineWidth = Math.max(0.7, r * 0.03)
+  c.strokeStyle = 'rgba(54, 30, 34, 0.78)'
+  c.lineWidth = Math.max(0.7, r * 0.028)
   c.beginPath()
   c.moveTo(-r * 0.26, r * 1.04)
   c.lineTo(-basketW * 0.45, basketY)
@@ -2694,17 +2805,32 @@ function drawRealisticBalloon(
   c.lineTo(basketW * 0.45, basketY)
   c.stroke()
 
-  c.fillStyle = '#3b241a'
+  // Warm sunlit wicker basket with a soft rim highlight
+  const basketGrad = c.createLinearGradient(0, basketY, 0, basketY + basketH)
+  basketGrad.addColorStop(0, '#6b4228')
+  basketGrad.addColorStop(0.45, '#473022')
+  basketGrad.addColorStop(1, '#291a16')
+  c.fillStyle = basketGrad
   c.fillRect(-basketW * 0.5, basketY, basketW, basketH)
-  c.fillStyle = 'rgba(255, 200, 125, 0.45)'
-  c.fillRect(-basketW * 0.5, basketY, basketW * 0.35, basketH)
-
+  c.fillStyle = 'rgba(255, 208, 138, 0.5)'
+  c.fillRect(-basketW * 0.5, basketY, basketW * 0.22, basketH * 0.35)
+  c.strokeStyle = 'rgba(255, 214, 150, 0.4)'
+  c.lineWidth = Math.max(0.6, r * 0.018)
   c.beginPath()
-  c.moveTo(0, -r)
-  c.bezierCurveTo(r * 1.12, -r, r * 1.08, r * 0.25, r * 0.3, r * 1.08)
-  c.lineTo(-r * 0.3, r * 1.08)
-  c.bezierCurveTo(-r * 1.08, r * 0.25, -r * 1.12, -r, 0, -r)
-  c.closePath()
+  c.moveTo(-basketW * 0.5, basketY)
+  c.lineTo(basketW * 0.5, basketY)
+  c.stroke()
+
+  // Envelope silhouette
+  const envelopePath = () => {
+    c.beginPath()
+    c.moveTo(0, -r)
+    c.bezierCurveTo(r * 1.12, -r, r * 1.08, r * 0.25, r * 0.3, r * 1.08)
+    c.lineTo(-r * 0.3, r * 1.08)
+    c.bezierCurveTo(-r * 1.08, r * 0.25, -r * 1.12, -r, 0, -r)
+    c.closePath()
+  }
+  envelopePath()
   c.fillStyle = palette[0]
   c.fill()
 
@@ -2721,22 +2847,54 @@ function drawRealisticBalloon(
   c.ellipse(0, 0, r * 0.22, r * 1.15, 0, 0, Math.PI * 2)
   c.fill()
 
-  c.fillStyle = 'rgba(30, 18, 32, 0.28)'
-  c.fillRect(-r, -r * 0.14, r * 2, r * 0.18)
+  // Subtle gore seams following the curved envelope
+  c.strokeStyle = 'rgba(28, 12, 30, 0.16)'
+  c.lineWidth = Math.max(0.6, r * 0.014)
+  for (const k of [-0.86, -0.54, -0.22, 0.22, 0.54, 0.86]) {
+    c.beginPath()
+    c.moveTo(0, -r)
+    c.bezierCurveTo(r * k * 1.35, -r * 0.55, r * k * 1.32, r * 0.42, r * k * 0.38, r * 1.08)
+    c.stroke()
+  }
 
-  c.fillStyle = 'rgba(22, 10, 28, 0.34)'
+  // Soft spherical shading: cool twilight crown, warm sunset-lit belly
+  const sphereGrad = c.createRadialGradient(
+    rimSide * r * 0.45,
+    r * 0.55,
+    r * 0.08,
+    0,
+    -r * 0.1,
+    r * 1.45,
+  )
+  sphereGrad.addColorStop(0, 'rgba(255, 224, 168, 0.38)')
+  sphereGrad.addColorStop(0.45, 'rgba(255, 170, 110, 0.08)')
+  sphereGrad.addColorStop(1, 'rgba(24, 10, 38, 0.42)')
+  c.fillStyle = sphereGrad
+  c.fillRect(-r * 1.2, -r * 1.2, r * 2.4, r * 2.4)
+
+  // Golden backlit rim along the sun-facing edge
+  c.strokeStyle = 'rgba(255, 226, 162, 0.72)'
+  c.lineWidth = Math.max(1, r * 0.045)
   c.beginPath()
-  c.ellipse(r * 0.55, 0, r * 0.72, r * 1.25, 0, 0, Math.PI * 2)
-  c.fill()
+  c.moveTo(rimSide * r * 0.12, -r * 0.98)
+  c.bezierCurveTo(
+    rimSide * r * 1.08,
+    -r * 0.92,
+    rimSide * r * 1.02,
+    r * 0.24,
+    rimSide * r * 0.28,
+    r * 1.06,
+  )
+  c.stroke()
 
-  c.fillStyle = 'rgba(255, 232, 170, 0.28)'
-  c.beginPath()
-  c.ellipse(-r * 0.48, -r * 0.15, r * 0.48, r * 0.9, 0, 0, Math.PI * 2)
-  c.fill()
-
+  // Warm glow from the burner inside the envelope mouth
   if (burnerGlow > 0.05) {
     c.globalCompositeOperation = 'lighter'
-    stampGlow(c, spAmber, 0, r * 0.92, r * 0.75, burnerGlow * 0.78)
+    stampGlow(c, spAmber, 0, r * 0.92, r * 0.78, burnerGlow * 0.84)
+    c.fillStyle = `rgba(255, 220, 130, ${Math.min(0.85, burnerGlow * 0.9)})`
+    c.beginPath()
+    c.ellipse(0, r * 1.02, r * 0.16, r * 0.09, 0, 0, Math.PI * 2)
+    c.fill()
   }
   c.restore()
   c.restore()
@@ -2994,7 +3152,7 @@ function renderJourneyLive(c: CanvasRenderingContext2D, w: number, h: number, t:
     if (bx < -120 || bx > w + 120) continue
     const r = Math.max(11, minDim * 0.064 * b.scale * (1 + warpCurve * 0.48 * b.scale))
     const burner = Math.min(1, Math.max(0, Math.sin(t * 1.1 + b.bobPhase * 2) - 0.35) / 0.65 + warpProgress * 0.55)
-    drawRealisticBalloon(c, bx, by, r, b.palette, burner)
+    drawRealisticBalloon(c, bx, by, r, b.palette, burner, bx < sunX ? 1 : -1)
   }
 
   // Floating golden dusk motes catching the warm sea breeze
@@ -3627,7 +3785,7 @@ function renderGalleryWebGLOverlay(
       if (bx < -120 || bx > w + 120) continue
       const r = Math.max(11, minDim * 0.064 * b.scale * (1 + warpCurve * 0.48 * b.scale))
       const burner = Math.min(1, Math.max(0, Math.sin(t * 1.1 + b.bobPhase * 2) - 0.35) / 0.65 + warpProgress * 0.55)
-      drawRealisticBalloon(c, bx, by, r, b.palette, burner)
+      drawRealisticBalloon(c, bx, by, r, b.palette, burner, bx < sunX ? 1 : -1)
     }
 
     // Silhouette gulls gliding across the twilight sky

@@ -74,6 +74,12 @@ export default defineConfig(({ command }) => ({
     ...(command === 'serve' ? [vueDevTools()] : []),
     serverStatusApi(),
   ],
+  server: {
+    watch: {
+      // 忽略浏览器调试配置、临时缓存等 .tmp-* 目录，避免被锁定时报 EBUSY
+      ignored: ['**/.tmp-*'],
+    },
+  },
   build: {
     target: 'es2020',
   },
