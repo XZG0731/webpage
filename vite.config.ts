@@ -7,6 +7,7 @@ import vueDevTools from 'vite-plugin-vue-devtools'
 
 import { serveDatabaseStatus } from './server/database.ts'
 import { serveHotNews } from './server/hotNews.ts'
+import { serveLifeDeals } from './server/lifeDeals.ts'
 import { serveQqMusic } from './server/qqMusic.ts'
 import { serveServicesStatus } from './server/servicesStatus.ts'
 import { serveServerStatus } from './server/systemMetrics.ts'
@@ -28,6 +29,9 @@ function serverStatusApi(): Plugin {
       })
       server.middlewares.use('/api/hot-news', (req, res) => {
         void serveHotNews(req, res)
+      })
+      server.middlewares.use('/api/life-deals', (req, res) => {
+        void serveLifeDeals(req, res)
       })
       server.middlewares.use('/api/tech-feed', (req, res) => {
         void serveTechFeed(req, res)
@@ -51,6 +55,9 @@ function serverStatusApi(): Plugin {
       })
       server.middlewares.use('/api/hot-news', (req, res) => {
         void serveHotNews(req, res)
+      })
+      server.middlewares.use('/api/life-deals', (req, res) => {
+        void serveLifeDeals(req, res)
       })
       server.middlewares.use('/api/tech-feed', (req, res) => {
         void serveTechFeed(req, res)

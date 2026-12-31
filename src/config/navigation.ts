@@ -20,7 +20,6 @@ import {
   siGithub,
   siMdnwebdocs,
   siQq,
-  siSinaweibo,
   siStackoverflow,
   siSteam,
   siTaobao,
@@ -47,6 +46,8 @@ export interface NavCategoryTab {
   id: string
   label: string
   links: NavLink[]
+  /** 可选动态数据源（如 'life-deals' 实时薅羊毛活动列表）。 */
+  dynamicFeed?: 'life-deals'
 }
 
 export interface NavCategory {
@@ -63,7 +64,7 @@ export interface NavCategory {
 }
 
 export interface SearchProvider {
-  id: 'google' | 'bing' | 'baidu'
+  id: 'google' | 'bing'
   name: string
   searchUrl: string
 }
@@ -72,7 +73,6 @@ export interface SearchProvider {
 export const searchProviders: readonly SearchProvider[] = [
   { id: 'bing', name: 'Bing', searchUrl: 'https://www.bing.com/search?q=' },
   { id: 'google', name: 'Google', searchUrl: 'https://www.google.com/search?q=' },
-  { id: 'baidu', name: '百度', searchUrl: 'https://www.baidu.com/s?wd=' },
 ]
 
 export const defaultSearchProviderId: SearchProvider['id'] = 'bing'
@@ -98,8 +98,24 @@ export const navCategories: readonly NavCategory[] = [
     links: [
       { name: '知乎', url: 'https://www.zhihu.com/', icon: siZhihu },
       { name: '豆瓣', url: 'https://www.douban.com/', icon: siDouban },
-      { name: '微博', url: 'https://weibo.com/', icon: siSinaweibo },
       { name: '淘宝', url: 'https://www.taobao.com/', icon: siTaobao },
+    ],
+    tabs: [
+      {
+        id: 'sites',
+        label: '常用网站',
+        links: [
+          { name: '知乎', url: 'https://www.zhihu.com/', icon: siZhihu },
+          { name: '豆瓣', url: 'https://www.douban.com/', icon: siDouban },
+          { name: '淘宝', url: 'https://www.taobao.com/', icon: siTaobao },
+        ],
+      },
+      {
+        id: 'life-service',
+        label: '生活服务',
+        dynamicFeed: 'life-deals',
+        links: [],
+      },
     ],
   },
   {

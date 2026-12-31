@@ -8,6 +8,7 @@
     "build": "run-p type-check \"build-only {@}\" --",
     "preview": "vite preview",
     "monitor": "node server/monitor-server.ts",
+    "collect-deals": "node scripts/collect-deals.mjs",
     "deploy": "node scripts/deploy.mjs",
     "build-only": "vite build",
     "precompress": "node scripts/precompress.mjs",

@@ -41,3 +41,4 @@ __screenshots__/
 
 # Local temporary scripts & caches
 .tmp-*
+server/data/deals.json

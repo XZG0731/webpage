@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   CalendarDays,
   Flame,
+  Gift,
   Globe2,
   LoaderCircle,
   RefreshCw,
@@ -66,6 +67,53 @@ const hotNewsSource = computed(
 const hotNewsItems = computed(
   () => hotNewsCache.value[activeHotCategory.value]?.items ?? [],
 )
+
+interface LifeDealItem {
+  id: string
+  title: string
+  url: string
+  source: string
+  tag: string
+  publishedAt: number
+}
+
+const lifeDeals = ref<LifeDealItem[]>([])
+const lifeDealsLoading = ref(false)
+const lifeDealsError = ref<string | null>(null)
+const lifeDealsUpdatedAt = ref<string | null>(null)
+
+async function loadLifeDeals(force = false) {
+  if (!force && lifeDeals.value.length > 0) return
+  lifeDealsLoading.value = true
+  lifeDealsError.value = null
+  try {
+    const queryStr = force ? '?refresh=1' : ''
+    const response = await fetch(`./api/life-deals${queryStr}`, { cache: 'no-store' })
+    const data = (await response.json()) as {
+      items?: LifeDealItem[]
+      updatedAt?: string
+      error?: string
+    }
+    if (!response.ok) {
+      throw new Error(data.error || `请求失败 (${response.status})`)
+    }
+    lifeDeals.value = Array.isArray(data.items) ? data.items : []
+    lifeDealsUpdatedAt.value = data.updatedAt ?? null
+  } catch (error) {
+    lifeDealsError.value = error instanceof Error ? error.message : '暂时无法获取羊毛活动'
+  } finally {
+    lifeDealsLoading.value = false
+  }
+}
+
+function formatDealTime(ts: number) {
+  const diffMin = Math.max(1, Math.floor((Date.now() - ts) / 60000))
+  if (diffMin < 60) return `${diffMin}分钟前`
+  const diffHour = Math.floor(diffMin / 60)
+  if (diffHour < 24) return `${diffHour}小时前`
+  const diffDay = Math.floor(diffHour / 24)
+  return `${diffDay}天前`
+}
 
 const activeCategory = computed(
   () => navCategories[activeIndex.value] ?? navCategories[0]!,
@@ -208,6 +256,20 @@ function selectCategoryTab(categoryId: string, tabId: string) {
     ...activeCategoryTabs.value,
     [categoryId]: tabId,
   }
+  if (tabId === 'life-service') {
+    void loadLifeDeals(false)
+  }
+}
+
+function getActiveCategoryTab(category: NavCategory) {
+  if (!category.tabs?.length) return null
+  const tabId = getActiveCategoryTabId(category)
+  return category.tabs.find((tab) => tab.id === tabId) ?? category.tabs[0] ?? null
+}
+
+function getTabItemCount(tab: NonNullable<NavCategory['tabs']>[number]): number {
+  if (tab.dynamicFeed === 'life-deals') return lifeDeals.value.length
+  return tab.links.length
 }
 
 function getCategoryLinks(category: NavCategory): NavLink[] {
@@ -218,7 +280,7 @@ function getCategoryLinks(category: NavCategory): NavLink[] {
 
 function getCategoryTotalCount(category: NavCategory): number {
   if (!category.tabs?.length) return category.links.length
-  return category.tabs.reduce((sum, tab) => sum + tab.links.length, 0)
+  return category.tabs.reduce((sum, tab) => sum + getTabItemCount(tab), 0)
 }
 
 function handleCategoryHover(index: number, event: PointerEvent) {
@@ -279,6 +341,7 @@ onMounted(() => {
   clockTimer = window.setInterval(refreshClock, 1000)
   document.addEventListener('pointerdown', handleSearchOutsidePointer)
   document.addEventListener('keydown', handleSearchKeydown)
+  void loadLifeDeals(false)
 })
 
 onBeforeUnmount(() => {
@@ -524,10 +587,39 @@ onBeforeUnmount(() => {
             >
               <div class="category-card__panel-inner">
                 <div class="category-card__panel-head">
-                  <span class="category-card__panel-title">{{ category.title }}</span>
-                  <span class="category-card__panel-hint">
-                    {{ getCategoryLinks(category).length }} 个入口
+                  <span class="category-card__panel-title">
+                    {{
+                      getActiveCategoryTab(category)?.dynamicFeed === 'life-deals'
+                        ? '生活服务 · 羊毛活动'
+                        : category.title
+                    }}
                   </span>
+                  <div class="category-card__panel-actions">
+                    <button
+                      v-if="getActiveCategoryTab(category)?.dynamicFeed === 'life-deals'"
+                      type="button"
+                      class="category-deals-refresh"
+                      :disabled="lifeDealsLoading"
+                      title="刷新最新薅羊毛活动"
+                      aria-label="刷新最新薅羊毛活动"
+                      @click="loadLifeDeals(true)"
+                    >
+                      <RefreshCw
+                        :size="12"
+                        :stroke-width="2"
+                        :class="{ 'is-spinning': lifeDealsLoading }"
+                        aria-hidden="true"
+                      />
+                      <span>{{ lifeDealsLoading ? '更新中' : '刷新' }}</span>
+                    </button>
+                    <span class="category-card__panel-hint">
+                      {{
+                        getActiveCategoryTab(category)?.dynamicFeed === 'life-deals'
+                          ? `${lifeDeals.length} 条活动`
+                          : `${getCategoryLinks(category).length} 个入口`
+                      }}
+                    </span>
+                  </div>
                 </div>
 
                 <div
@@ -546,11 +638,67 @@ onBeforeUnmount(() => {
                     @click="selectCategoryTab(category.id, tab.id)"
                   >
                     <span>{{ tab.label }}</span>
-                    <span class="category-tab__count">{{ tab.links.length }}</span>
+                    <span class="category-tab__count">{{ getTabItemCount(tab) }}</span>
                   </button>
                 </div>
 
-                <ul class="category-card__links">
+                <div
+                  v-if="getActiveCategoryTab(category)?.dynamicFeed === 'life-deals'"
+                  class="category-deals-wrap"
+                >
+                  <div
+                    v-if="lifeDealsLoading && lifeDeals.length === 0"
+                    class="category-deals-state"
+                  >
+                    <LoaderCircle class="is-spinning" :size="15" aria-hidden="true" />
+                    <span>正在搜集最新羊毛活动…</span>
+                  </div>
+                  <div
+                    v-else-if="lifeDealsError && lifeDeals.length === 0"
+                    class="category-deals-state is-error"
+                  >
+                    <span>{{ lifeDealsError }}</span>
+                    <button
+                      type="button"
+                      class="category-deals-refresh"
+                      @click="loadLifeDeals(true)"
+                    >
+                      重试
+                    </button>
+                  </div>
+                  <ul v-else class="category-card__links">
+                    <li v-for="deal in lifeDeals" :key="deal.id">
+                      <a
+                        class="category-link category-link--deal"
+                        :href="deal.url"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <span class="category-link__icon category-link__icon--deal" aria-hidden="true">
+                          <Gift :size="16" :stroke-width="1.9" />
+                        </span>
+                        <span class="category-link__copy">
+                          <span class="category-link__name category-link__name--deal">
+                            {{ deal.title }}
+                          </span>
+                          <span class="category-deal-meta">
+                            <span class="category-deal-tag">{{ deal.tag }}</span>
+                            <span>{{ deal.source }}</span>
+                            <span>· {{ formatDealTime(deal.publishedAt) }}</span>
+                          </span>
+                        </span>
+                        <ArrowUpRight
+                          class="category-link__arrow"
+                          :size="14"
+                          :stroke-width="1.9"
+                          aria-hidden="true"
+                        />
+                      </a>
+                    </li>
+                  </ul>
+                </div>
+
+                <ul v-else class="category-card__links">
                   <li v-for="link in getCategoryLinks(category)" :key="link.url">
                     <a
                       class="category-link"
@@ -1522,6 +1670,92 @@ onBeforeUnmount(() => {
 .category-tab__count {
   font-size: 0.64rem;
   opacity: 0.75;
+}
+
+.category-card__panel-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.category-deals-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid rgba(251, 146, 60, 0.36);
+  border-radius: 999px;
+  background: rgba(251, 146, 60, 0.14);
+  color: #fed7aa;
+  font-size: 0.66rem;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.category-deals-refresh:hover:not(:disabled) {
+  border-color: rgba(251, 146, 60, 0.65);
+  background: rgba(251, 146, 60, 0.24);
+}
+
+.category-deals-refresh:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.category-deals-wrap {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.category-deals-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 12px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.category-deals-state.is-error {
+  color: #fda4af;
+}
+
+.category-link__icon--deal {
+  color: #fdba74;
+  background: rgba(251, 146, 60, 0.16);
+}
+
+.category-link__name--deal {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+  line-height: 1.32;
+  font-size: 0.78rem;
+}
+
+.category-deal-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.65rem;
+}
+
+.category-deal-tag {
+  padding: 1px 6px;
+  border: 1px solid rgba(251, 146, 60, 0.42);
+  border-radius: 999px;
+  background: rgba(251, 146, 60, 0.16);
+  color: #fed7aa;
+  font-size: 0.62rem;
+  font-weight: 600;
 }
 
 .category-card__links {
