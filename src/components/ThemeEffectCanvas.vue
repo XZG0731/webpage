@@ -3026,6 +3026,327 @@ function drawSunsetSailboat(
   c.restore()
 }
 
+function drawSunsetBuoy(
+  c: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  scale: number,
+  t: number,
+  sunSide: -1 | 1,
+) {
+  const s = scale
+  const bob = Math.sin(t * 1.75 + 0.6) * 2.1 * s
+  const tilt = Math.sin(t * 1.22 + 0.4) * 0.052 + Math.sin(t * 0.53) * 0.016
+  const flash = Math.pow(Math.max(0, Math.sin(t * 2.35 + 0.4)), 16)
+  const litX = sunSide * 14 * s
+  const darkX = -sunSide * 14 * s
+
+  c.save()
+  c.translate(x, y + bob)
+
+  // Submerged mooring chain and anchor shadow
+  c.save()
+  c.strokeStyle = 'rgba(22, 10, 30, 0.45)'
+  c.lineWidth = Math.max(0.9, 1.25 * s)
+  c.setLineDash([2.4 * s, 1.7 * s])
+  c.beginPath()
+  c.moveTo(0, 2.0 * s)
+  c.quadraticCurveTo(Math.sin(t * 1.1) * 2.2 * s, 9.0 * s, Math.sin(t * 0.65) * 4.5 * s, 16.5 * s)
+  c.stroke()
+  c.setLineDash([])
+  c.restore()
+
+  // Ripple-broken dark & golden reflection under the buoy
+  c.save()
+  for (let i = 0; i < 8; i++) {
+    const frac = i / 8
+    const ry = (3.5 + i * 3.1) * s
+    const wobble = Math.sin(t * 2.7 + i * 1.85) * (1.4 + i * 0.42) * s
+    const rw = (22 - i * 1.9) * s * (0.84 + 0.16 * Math.sin(t * 3.2 + i * 0.9))
+    c.globalAlpha = (1 - frac) * 0.62
+    c.fillStyle = i % 3 === 1 ? 'rgba(255, 216, 162, 0.38)' : 'rgba(128, 36, 46, 0.56)'
+    c.fillRect(wobble - rw * 0.5, ry, rw, Math.max(1, 1.7 * s))
+  }
+  c.globalCompositeOperation = 'lighter'
+  // Expanding elliptical swell rings around the waterline
+  for (let r = 0; r < 3; r++) {
+    const phase = (t * 0.42 + r / 3) % 1
+    const rx = (13.5 + phase * 32) * s
+    const ry = (3.1 + phase * 7.6) * s
+    c.strokeStyle = `rgba(255, 194, 124, ${(1 - phase) * 0.42})`
+    c.lineWidth = Math.max(0.7, (1 - phase) * 1.25 * s)
+    c.beginPath()
+    c.ellipse(0, 2.8 * s, rx, ry, 0, 0, Math.PI * 2)
+    c.stroke()
+  }
+  // Dark contact shadow + warm foam collar where the hull meets the sea
+  c.globalCompositeOperation = 'source-over'
+  c.globalAlpha = 0.34
+  c.fillStyle = '#1c0d22'
+  c.beginPath()
+  c.ellipse(0, 2.2 * s, 12.6 * s, 2.1 * s, 0, 0, Math.PI * 2)
+  c.fill()
+  c.globalAlpha = 1
+  c.globalCompositeOperation = 'lighter'
+  c.strokeStyle = `rgba(255, 228, 180, ${0.55 + flash * 0.2})`
+  c.lineWidth = Math.max(0.9, 1.25 * s)
+  c.beginPath()
+  c.ellipse(0, 2.6 * s, 13.8 * s, 2.8 * s, 0, Math.PI * 0.06, Math.PI * 0.94)
+  c.stroke()
+  c.restore()
+
+  c.rotate(tilt)
+
+  // Buoyant red hull drum with curved retroreflective white band
+  const hullPath = () => {
+    c.beginPath()
+    c.moveTo(-13 * s, -3.2 * s)
+    c.bezierCurveTo(-14.2 * s, -8.2 * s, -13 * s, -14.2 * s, -9.4 * s, -17.6 * s)
+    c.lineTo(9.4 * s, -17.6 * s)
+    c.bezierCurveTo(13 * s, -14.2 * s, 14.2 * s, -8.2 * s, 13 * s, -3.2 * s)
+    c.quadraticCurveTo(0, 7.6 * s, -13 * s, -3.2 * s)
+    c.closePath()
+  }
+  c.save()
+  hullPath()
+  c.clip()
+  const hullGrad = c.createLinearGradient(litX, -14 * s, darkX, -2 * s)
+  hullGrad.addColorStop(0, '#ffb671')
+  hullGrad.addColorStop(0.24, '#e05a48')
+  hullGrad.addColorStop(0.62, '#a42e3c')
+  hullGrad.addColorStop(1, '#3b182e')
+  c.fillStyle = hullGrad
+  c.fillRect(-16 * s, -20 * s, 32 * s, 24 * s)
+
+  // Curved white reflective band with warm sun-side sheen
+  const bandGrad = c.createLinearGradient(litX, -10 * s, darkX, -8 * s)
+  bandGrad.addColorStop(0, '#fff4dd')
+  bandGrad.addColorStop(0.55, '#efd8c4')
+  bandGrad.addColorStop(1, '#8a6470')
+  c.fillStyle = bandGrad
+  c.beginPath()
+  c.moveTo(-15 * s, -12.4 * s)
+  c.quadraticCurveTo(0, -10.0 * s, 15 * s, -12.4 * s)
+  c.lineTo(15 * s, -8.2 * s)
+  c.quadraticCurveTo(0, -5.8 * s, -15 * s, -8.2 * s)
+  c.closePath()
+  c.fill()
+  // Thin dark trim lines framing the reflective band
+  c.strokeStyle = 'rgba(44, 18, 40, 0.55)'
+  c.lineWidth = Math.max(0.6, 0.7 * s)
+  c.beginPath()
+  c.moveTo(-15 * s, -12.4 * s)
+  c.quadraticCurveTo(0, -10.0 * s, 15 * s, -12.4 * s)
+  c.moveTo(-15 * s, -8.2 * s)
+  c.quadraticCurveTo(0, -5.8 * s, 15 * s, -8.2 * s)
+  c.stroke()
+
+  // Waterline grime band + golden glint where the swell laps the hull
+  const waterGrad = c.createLinearGradient(0, -4.6 * s, 0, 2 * s)
+  waterGrad.addColorStop(0, 'rgba(34, 16, 38, 0)')
+  waterGrad.addColorStop(1, 'rgba(20, 10, 28, 0.72)')
+  c.fillStyle = waterGrad
+  c.fillRect(-16 * s, -4.6 * s, 32 * s, 8.2 * s)
+  c.strokeStyle = 'rgba(255, 204, 138, 0.62)'
+  c.lineWidth = Math.max(0.8, 1.0 * s)
+  c.beginPath()
+  c.moveTo(-12.8 * s, -0.6 * s)
+  c.quadraticCurveTo(0, 5.0 * s, 12.8 * s, -0.6 * s)
+  c.stroke()
+  c.restore()
+
+  // Crisp backlit rim on the sun-facing side of the hull
+  hullPath()
+  c.strokeStyle = sunSide < 0 ? 'rgba(255, 226, 168, 0.82)' : 'rgba(214, 118, 94, 0.42)'
+  c.lineWidth = Math.max(0.8, 1.05 * s)
+  c.stroke()
+
+  // Tapered shoulder collar joining hull to the lattice mast
+  const collarGrad = c.createLinearGradient(litX, -20 * s, darkX, -18 * s)
+  collarGrad.addColorStop(0, '#f8b178')
+  collarGrad.addColorStop(0.45, '#c84742')
+  collarGrad.addColorStop(1, '#4c1f34')
+  c.fillStyle = collarGrad
+  c.beginPath()
+  c.moveTo(-9.6 * s, -17.4 * s)
+  c.lineTo(-5.8 * s, -22.5 * s)
+  c.lineTo(5.8 * s, -22.5 * s)
+  c.lineTo(9.6 * s, -17.4 * s)
+  c.closePath()
+  c.fill()
+  c.strokeStyle = 'rgba(255, 214, 156, 0.42)'
+  c.lineWidth = Math.max(0.6, 0.75 * s)
+  c.stroke()
+
+  // Red-and-white banded tapered tower with metal clamps
+  const towerSegments: [number, number, string, string][] = [
+    [-22.5, -28.4, '#fff1dc', '#8a6270'],
+    [-28.4, -34.3, '#f06a52', '#4b1d34'],
+    [-34.3, -40.2, '#fff1dc', '#8a6270'],
+    [-40.2, -45.0, '#d94b44', '#431b30'],
+  ]
+  for (const [y0, y1, litCol, darkCol] of towerSegments) {
+    const w0 = 5.8 + ((y0 + 22.5) / 22.5) * 2.5
+    const w1 = 5.8 + ((y1 + 22.5) / 22.5) * 2.5
+    const segGrad = c.createLinearGradient(sunSide * w0 * s, 0, -sunSide * w0 * s, 0)
+    segGrad.addColorStop(0, litCol)
+    segGrad.addColorStop(0.52, litCol)
+    segGrad.addColorStop(1, darkCol)
+    c.fillStyle = segGrad
+    c.beginPath()
+    c.moveTo(-w0 * s, y0 * s)
+    c.lineTo(w0 * s, y0 * s)
+    c.lineTo(w1 * s, y1 * s)
+    c.lineTo(-w1 * s, y1 * s)
+    c.closePath()
+    c.fill()
+    c.strokeStyle = 'rgba(46, 20, 38, 0.52)'
+    c.lineWidth = Math.max(0.5, 0.65 * s)
+    c.beginPath()
+    c.moveTo(-w0 * s, y0 * s)
+    c.lineTo(w0 * s, y0 * s)
+    c.stroke()
+  }
+  // Sun-facing metallic rim light running up the tower
+  c.strokeStyle = `rgba(255, 224, 170, ${0.55 + flash * 0.25})`
+  c.lineWidth = Math.max(0.7, 0.9 * s)
+  c.beginPath()
+  c.moveTo(sunSide * 5.7 * s, -22.5 * s)
+  c.lineTo(sunSide * 3.3 * s, -45 * s)
+  c.stroke()
+
+  // Diagonal lattice bracing & small identification plate
+  c.strokeStyle = 'rgba(52, 24, 44, 0.62)'
+  c.lineWidth = Math.max(0.6, 0.8 * s)
+  c.beginPath()
+  c.moveTo(-8.5 * s, -18 * s)
+  c.lineTo(-4.9 * s, -30 * s)
+  c.moveTo(8.5 * s, -18 * s)
+  c.lineTo(4.9 * s, -30 * s)
+  c.stroke()
+  c.fillStyle = 'rgba(246, 232, 210, 0.8)'
+  c.fillRect(-3.2 * s, -32.8 * s, 6.4 * s, 3.6 * s)
+  c.fillStyle = 'rgba(62, 30, 48, 0.7)'
+  c.fillRect(-2.2 * s, -31.7 * s, 4.4 * s, 0.7 * s)
+  c.fillRect(-1.7 * s, -30.4 * s, 3.4 * s, 0.6 * s)
+
+  // Tilted solar panel + radar reflector on the shaded flank
+  const panelSide = -sunSide
+  c.save()
+  c.translate(panelSide * 6.4 * s, -34.6 * s)
+  c.rotate(panelSide * 0.42)
+  const panelGrad = c.createLinearGradient(0, -6 * s, 0, 3 * s)
+  panelGrad.addColorStop(0, '#5a5578')
+  panelGrad.addColorStop(0.5, '#28304f')
+  panelGrad.addColorStop(1, '#16203a')
+  c.fillStyle = panelGrad
+  c.fillRect(-3.6 * s, -6 * s, 7.2 * s, 9 * s)
+  c.strokeStyle = 'rgba(214, 224, 248, 0.55)'
+  c.lineWidth = Math.max(0.5, 0.6 * s)
+  c.strokeRect(-3.6 * s, -6 * s, 7.2 * s, 9 * s)
+  c.beginPath()
+  c.moveTo(-3.6 * s, -3 * s)
+  c.lineTo(3.6 * s, -3 * s)
+  c.moveTo(-3.6 * s, 0)
+  c.lineTo(3.6 * s, 0)
+  c.moveTo(0, -6 * s)
+  c.lineTo(0, 3 * s)
+  c.stroke()
+  c.restore()
+
+  // Top service platform with guard posts
+  c.fillStyle = '#4b2338'
+  c.beginPath()
+  c.ellipse(0, -44.8 * s, 6.4 * s, 1.7 * s, 0, 0, Math.PI * 2)
+  c.fill()
+  c.strokeStyle = 'rgba(255, 208, 152, 0.62)'
+  c.lineWidth = Math.max(0.6, 0.75 * s)
+  c.stroke()
+  c.strokeStyle = 'rgba(236, 198, 166, 0.66)'
+  c.beginPath()
+  for (const gx of [-5.2, -2.6, 0, 2.6, 5.2]) {
+    c.moveTo(gx * s, -44.8 * s)
+    c.lineTo(gx * s * 0.9, -48.2 * s)
+  }
+  c.moveTo(-5.2 * s, -48.2 * s)
+  c.lineTo(5.2 * s, -48.2 * s)
+  c.stroke()
+
+  // Flashing amber beacon lantern with glass housing and warm halo
+  c.fillStyle = '#2e182c'
+  c.fillRect(-2.9 * s, -48.6 * s, 5.8 * s, 1.5 * s)
+  const lampGrad = c.createLinearGradient(-2.2 * s, -54 * s, 2.2 * s, -48.6 * s)
+  lampGrad.addColorStop(0, `rgba(255, 244, 198, ${0.72 + flash * 0.28})`)
+  lampGrad.addColorStop(0.55, `rgba(255, 184, 92, ${0.66 + flash * 0.34})`)
+  lampGrad.addColorStop(1, 'rgba(216, 104, 58, 0.72)')
+  c.fillStyle = lampGrad
+  c.fillRect(-2.3 * s, -54 * s, 4.6 * s, 5.4 * s)
+  c.strokeStyle = 'rgba(255, 232, 182, 0.78)'
+  c.lineWidth = Math.max(0.5, 0.65 * s)
+  c.strokeRect(-2.3 * s, -54 * s, 4.6 * s, 5.4 * s)
+
+  // Conical weather cap, antenna mast and tip bead
+  c.fillStyle = '#57243a'
+  c.beginPath()
+  c.moveTo(-3.4 * s, -54 * s)
+  c.lineTo(0, -57 * s)
+  c.lineTo(3.4 * s, -54 * s)
+  c.closePath()
+  c.fill()
+  c.strokeStyle = 'rgba(255, 206, 150, 0.55)'
+  c.stroke()
+  c.strokeStyle = '#d8c4b4'
+  c.lineWidth = Math.max(0.6, 0.8 * s)
+  c.beginPath()
+  c.moveTo(0, -57 * s)
+  c.lineTo(0, -63.5 * s)
+  c.stroke()
+  c.fillStyle = '#ff9d72'
+  c.beginPath()
+  c.arc(0, -63.8 * s, Math.max(0.8, 1.15 * s), 0, Math.PI * 2)
+  c.fill()
+
+  // Additive beacon bloom + broken light streak on the water below
+  c.save()
+  c.globalCompositeOperation = 'lighter'
+  c.globalAlpha = 1
+  const haloR = (17 + flash * 30) * s
+  const halo = c.createRadialGradient(0, -51.4 * s, 0.5 * s, 0, -51.4 * s, haloR)
+  halo.addColorStop(0, `rgba(255, 246, 208, ${0.42 + flash * 0.55})`)
+  halo.addColorStop(0.28, `rgba(255, 186, 96, ${0.18 + flash * 0.44})`)
+  halo.addColorStop(1, 'rgba(255, 140, 70, 0)')
+  c.fillStyle = halo
+  c.beginPath()
+  c.arc(0, -51.4 * s, haloR, 0, Math.PI * 2)
+  c.fill()
+
+  // Broken golden beacon shimmer on the water (always faint, brightens on flash)
+  for (let i = 0; i < 5; i++) {
+    const ry = (7 + i * 4.4) * s
+    const rw = (4.5 + i * 2.2) * s * (0.8 + 0.2 * Math.sin(t * 4.0 + i))
+    const wx = Math.sin(t * 2.8 + i * 1.7) * 2.2 * s
+    c.globalAlpha = (0.10 + flash * 0.46) * (1 - i * 0.15)
+    c.fillStyle = '#ffd492'
+    c.fillRect(wx - rw * 0.5, ry, rw, Math.max(0.8, 1.15 * s))
+  }
+  if (flash > 0.02) {
+    // Four-point lens sparkle at peak flash
+    c.globalAlpha = flash * 0.78
+    c.strokeStyle = '#fff4d0'
+    c.lineWidth = Math.max(0.7, 0.9 * s)
+    const sp = (5 + flash * 9) * s
+    c.beginPath()
+    c.moveTo(-sp, -51.4 * s)
+    c.lineTo(sp, -51.4 * s)
+    c.moveTo(0, -51.4 * s - sp * 1.15)
+    c.lineTo(0, -51.4 * s + sp * 1.15)
+    c.stroke()
+  }
+  c.restore()
+
+  c.restore()
+}
+
 function renderJourneyLive(c: CanvasRenderingContext2D, w: number, h: number, t: number, offsetX: number) {
   const horizonY = h * 0.71
   const sunX = sceneW * 0.52 - offsetX
@@ -3139,6 +3460,17 @@ function renderJourneyLive(c: CanvasRenderingContext2D, w: number, h: number, t:
 
   if (boatX > -120 && boatX < w + 120) {
     drawSunsetSailboat(c, boatX, boatY, boatScale, t)
+  }
+
+  // Foreground navigation buoy bobbing in the warm swell, with flashing beacon
+  const buoyBaseX = w * 0.78 + px * 0.45
+  const buoyBaseY = horizonY + (h - horizonY) * 0.54 + py * 0.25
+  const buoyPush = 1 + warpCurve * 0.65
+  const buoyX = sunX + (buoyBaseX - sunX) * buoyPush
+  const buoyY = vanishY + (buoyBaseY - vanishY) * buoyPush
+  const buoyScale = Math.max(0.72, minDim / 520) * (1 + warpCurve * 0.55)
+  if (buoyX > -80 && buoyX < w + 80) {
+    drawSunsetBuoy(c, buoyX, buoyY, buoyScale, t, buoyX < sunX ? 1 : -1)
   }
 
   for (let i = 0; i < balloons.length; i++) {
@@ -3772,6 +4104,17 @@ function renderGalleryWebGLOverlay(
     const boatScale = Math.max(0.75, minDim / 520) * (1 + warpCurve * 0.55)
     if (boatX > -120 && boatX < w + 120) {
       drawSunsetSailboat(c, boatX, boatY, boatScale, t)
+    }
+
+    // Foreground navigation buoy bobbing on the GPU-shimmering ocean
+    const buoyBaseX = w * 0.78 + px * 0.45
+    const buoyBaseY = horizonY + (h - horizonY) * 0.54 + py * 0.25
+    const buoyPush = 1 + warpCurve * 0.65
+    const buoyX = sunX + (buoyBaseX - sunX) * buoyPush
+    const buoyY = vanishY + (buoyBaseY - vanishY) * buoyPush
+    const buoyScale = Math.max(0.72, minDim / 520) * (1 + warpCurve * 0.55)
+    if (buoyX > -80 && buoyX < w + 80) {
+      drawSunsetBuoy(c, buoyX, buoyY, buoyScale, t, buoyX < sunX ? 1 : -1)
     }
 
     // Hot-air balloons drifting & rushing past during click warp
