@@ -16,6 +16,8 @@ import {
   defaultSearchProviderId,
   navCategories,
   searchProviders,
+  type NavCategory,
+  type NavLink,
   type SearchProvider,
 } from '@/config/navigation'
 
@@ -27,6 +29,7 @@ const GALLERY_TITLE = '光影主题画廊 · 交互视界'
 
 const now = ref(new Date())
 const activeIndex = ref(0)
+const activeCategoryTabs = ref<Record<string, string>>({})
 const activeProviderId = ref<SearchProvider['id']>(defaultSearchProviderId)
 const query = ref('')
 let clockTimer: number | undefined
@@ -193,6 +196,29 @@ function submitSearch() {
 
 function activateCategory(index: number) {
   activeIndex.value = index
+}
+
+function getActiveCategoryTabId(category: NavCategory): string {
+  if (!category.tabs?.length) return ''
+  return activeCategoryTabs.value[category.id] ?? category.tabs[0]!.id
+}
+
+function selectCategoryTab(categoryId: string, tabId: string) {
+  activeCategoryTabs.value = {
+    ...activeCategoryTabs.value,
+    [categoryId]: tabId,
+  }
+}
+
+function getCategoryLinks(category: NavCategory): NavLink[] {
+  if (!category.tabs?.length) return category.links
+  const tabId = getActiveCategoryTabId(category)
+  return category.tabs.find((tab) => tab.id === tabId)?.links ?? category.tabs[0]!.links
+}
+
+function getCategoryTotalCount(category: NavCategory): number {
+  if (!category.tabs?.length) return category.links.length
+  return category.tabs.reduce((sum, tab) => sum + tab.links.length, 0)
 }
 
 function handleCategoryHover(index: number, event: PointerEvent) {
@@ -469,7 +495,7 @@ onBeforeUnmount(() => {
               class="category-card__trigger"
               :aria-expanded="activeIndex === index"
               :aria-controls="`category-links-${category.id}`"
-              :aria-label="`${category.title}：${category.links.length} 个入口`"
+              :aria-label="`${category.title}：${getCategoryTotalCount(category)} 个入口`"
               @focus="activateCategory(index)"
               @click="activateCategory(index)"
               @keydown="handleCategoryKeydown($event, index)"
@@ -500,12 +526,32 @@ onBeforeUnmount(() => {
                 <div class="category-card__panel-head">
                   <span class="category-card__panel-title">{{ category.title }}</span>
                   <span class="category-card__panel-hint">
-                    {{ category.links.length }} 个入口
+                    {{ getCategoryLinks(category).length }} 个入口
                   </span>
                 </div>
 
+                <div
+                  v-if="category.tabs?.length"
+                  class="category-card__tabs"
+                  role="tablist"
+                  :aria-label="`${category.title}子标签`"
+                >
+                  <button
+                    v-for="tab in category.tabs"
+                    :key="tab.id"
+                    type="button"
+                    role="tab"
+                    class="category-tab"
+                    :aria-selected="getActiveCategoryTabId(category) === tab.id"
+                    @click="selectCategoryTab(category.id, tab.id)"
+                  >
+                    <span>{{ tab.label }}</span>
+                    <span class="category-tab__count">{{ tab.links.length }}</span>
+                  </button>
+                </div>
+
                 <ul class="category-card__links">
-                  <li v-for="link in category.links" :key="link.url">
+                  <li v-for="link in getCategoryLinks(category)" :key="link.url">
                     <a
                       class="category-link"
                       :href="link.url"
@@ -1434,6 +1480,48 @@ onBeforeUnmount(() => {
   font-size: 0.66rem;
   line-height: 1.3;
   letter-spacing: 0.1em;
+}
+
+.category-card__tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px 8px;
+}
+
+.category-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease;
+}
+
+.category-tab:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #fff;
+}
+
+.category-tab[aria-selected='true'] {
+  border-color: rgba(232, 121, 249, 0.55);
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.34), rgba(236, 72, 153, 0.26));
+  color: #fff;
+}
+
+.category-tab__count {
+  font-size: 0.64rem;
+  opacity: 0.75;
 }
 
 .category-card__links {

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -45,6 +47,10 @@ const GALLERY_TITLE = '光影主题画廊 · 交互视界'
 const pageScrollRef = ref<HTMLElement | null>(null)
 const detailScrollRef = ref<HTMLElement | null>(null)
 const countryDetailScrollRef = ref<HTMLElement | null>(null)
+const activeDetailSection = ref('intro')
+const detailScrollProgress = ref(0)
+const activeTimelineEraId = ref(historyEras[0]!.id)
+const pageScrollProgress = ref(0)
 const activeHistoryView = ref<'timeline' | 'atlas'>('timeline')
 const activePhaseFilter = ref<HistoryPhaseId | 'all'>('all')
 const hoveredEraId = ref<string | null>(null)
@@ -54,6 +60,29 @@ const selectedEraId = ref<string | null>(
 )
 const hoveredCountry = ref<CountryHistory | null>(null)
 const selectedCountry = ref<CountryHistory | null>(null)
+
+interface DetailSectionNav {
+  id: string
+  label: string
+}
+
+const eraDetailSections: DetailSectionNav[] = [
+  { id: 'intro', label: '纪元总览' },
+  { id: 'metrics', label: '关键指标' },
+  { id: 'overview', label: '纪元综述' },
+  { id: 'milestones', label: '关键节点' },
+  { id: 'turning', label: '纪元转折' },
+  { id: 'quote', label: '纪元回响' },
+]
+
+const countryDetailSections: DetailSectionNav[] = [
+  { id: 'intro', label: '国家总览' },
+  { id: 'metrics', label: '国家概况' },
+  { id: 'overview', label: '文明总览' },
+  { id: 'stages', label: '历史进程' },
+  { id: 'legacy', label: '文明遗产' },
+  { id: 'quote', label: '历史回响' },
+]
 
 const {
   activeSoundId,
@@ -160,6 +189,19 @@ const visiblePhases = computed(() => {
   }))
 })
 
+const timelineRailEras = computed(() =>
+  activePhaseFilter.value === 'all'
+    ? historyEras
+    : historyEras.filter((era) => era.phaseId === activePhaseFilter.value),
+)
+
+const activeTimelineEra = computed<HistoryEra>(
+  () =>
+    timelineRailEras.value.find((era) => era.id === activeTimelineEraId.value) ??
+    timelineRailEras.value[0] ??
+    historyEras[0]!,
+)
+
 watch(
   () => props.initialEraId,
   (nextId) => {
@@ -175,6 +217,9 @@ watch(selectedEra, async (era) => {
     ? `${era.title} · 宇宙与人类编年史`
     : '宇宙与人类编年史 · 138亿年时间轴'
 
+  activeDetailSection.value = 'intro'
+  detailScrollProgress.value = 0
+
   if (era) {
     playEraSound(era.id)
     await nextTick()
@@ -187,6 +232,9 @@ watch(selectedEra, async (era) => {
 })
 
 watch(selectedCountry, async (country) => {
+  activeDetailSection.value = 'intro'
+  detailScrollProgress.value = 0
+
   if (country) {
     document.title = `${country.name}历史进程 · 世界文明地球`
     await nextTick()
@@ -213,6 +261,149 @@ watch(activeHistoryView, (view) => {
       : '宇宙与人类编年史 · 138亿年时间轴'
   }
 })
+
+watch(activePhaseFilter, async () => {
+  await nextTick()
+  updateTimelineScrollState()
+})
+
+watch(activeHistoryView, async (view) => {
+  if (view === 'timeline') {
+    await nextTick()
+    updateTimelineScrollState()
+  }
+})
+
+let detailScrollFrame: number | undefined
+
+function getActiveDetailScroller(): HTMLElement | null {
+  if (selectedEra.value) return detailScrollRef.value
+  if (selectedCountry.value) return countryDetailScrollRef.value
+  return null
+}
+
+function updateDetailScrollState() {
+  const scroller = getActiveDetailScroller()
+  if (!scroller) return
+
+  const maxScroll = scroller.scrollHeight - scroller.clientHeight
+  detailScrollProgress.value =
+    maxScroll > 0 ? Math.min(1, Math.max(0, scroller.scrollTop / maxScroll)) : 0
+
+  const sections = Array.from(scroller.querySelectorAll<HTMLElement>('[data-detail-section]'))
+  if (!sections.length) return
+
+  const topbar = scroller.querySelector<HTMLElement>('.detail-sheet__topbar')
+  const topbarHeight = topbar?.getBoundingClientRect().height ?? 72
+  const threshold =
+    scroller.scrollTop + topbarHeight + Math.max(96, (scroller.clientHeight - topbarHeight) * 0.22)
+  const scrollerTop = scroller.getBoundingClientRect().top
+  let current = sections[0]!.dataset.detailSection ?? 'intro'
+
+  for (const section of sections) {
+    const sectionTop =
+      section.getBoundingClientRect().top - scrollerTop + scroller.scrollTop
+    if (sectionTop <= threshold) {
+      current = section.dataset.detailSection ?? current
+    } else {
+      break
+    }
+  }
+
+  if (maxScroll > 0 && scroller.scrollTop >= maxScroll - 2) {
+    current = sections[sections.length - 1]!.dataset.detailSection ?? current
+  }
+
+  activeDetailSection.value = current
+}
+
+function handleDetailScroll() {
+  if (detailScrollFrame !== undefined) return
+  detailScrollFrame = window.requestAnimationFrame(() => {
+    detailScrollFrame = undefined
+    updateDetailScrollState()
+  })
+}
+
+function jumpToDetailSection(sectionId: string) {
+  const scroller = getActiveDetailScroller()
+  if (!scroller) return
+
+  activeDetailSection.value = sectionId
+
+  if (sectionId === 'intro') {
+    scroller.scrollTo({ top: 0, behavior: 'smooth' })
+    return
+  }
+
+  const target = scroller.querySelector<HTMLElement>(
+    `[data-detail-section="${sectionId}"]`,
+  )
+  if (!target) return
+
+  const topbar = scroller.querySelector<HTMLElement>('.detail-sheet__topbar')
+  const offset = (topbar?.getBoundingClientRect().height ?? 72) + 14
+  const targetTop =
+    target.getBoundingClientRect().top -
+    scroller.getBoundingClientRect().top +
+    scroller.scrollTop -
+    offset
+
+  scroller.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' })
+}
+
+let pageScrollFrame: number | undefined
+
+function updateTimelineScrollState() {
+  const page = pageScrollRef.value
+  if (!page) return
+
+  const maxScroll = page.scrollHeight - page.clientHeight
+  pageScrollProgress.value =
+    maxScroll > 0 ? Math.min(1, Math.max(0, page.scrollTop / maxScroll)) : 0
+
+  const eras = timelineRailEras.value
+  if (!eras.length) return
+
+  const pageTop = page.getBoundingClientRect().top
+  const threshold = page.scrollTop + page.clientHeight * 0.5
+  let current = eras[0]!.id
+
+  for (const era of eras) {
+    const card = document.getElementById(`era-card-${era.id}`)
+    if (!card) continue
+    const cardTop = card.getBoundingClientRect().top - pageTop + page.scrollTop
+    if (cardTop <= threshold) {
+      current = era.id
+    } else {
+      break
+    }
+  }
+
+  if (maxScroll > 0 && page.scrollTop >= maxScroll - 2) {
+    current = eras[eras.length - 1]!.id
+  }
+
+  activeTimelineEraId.value = current
+}
+
+function handlePageScroll() {
+  if (pageScrollFrame !== undefined) return
+  pageScrollFrame = window.requestAnimationFrame(() => {
+    pageScrollFrame = undefined
+    updateTimelineScrollState()
+  })
+}
+
+function scrollTimelineToTop() {
+  pageScrollRef.value?.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+function scrollTimelineToBottom() {
+  const page = pageScrollRef.value
+  if (!page) return
+  page.scrollTo({ top: page.scrollHeight, behavior: 'smooth' })
+}
 
 function openCountry(country: CountryHistory) {
   selectedCountry.value = country
@@ -268,6 +459,7 @@ async function jumpToEra(era: HistoryEra) {
     await nextTick()
   }
 
+  activeTimelineEraId.value = era.id
   const target = document.getElementById(`era-card-${era.id}`)
   if (target) {
     target.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -325,19 +517,27 @@ onMounted(() => {
   if (selectedEra.value) {
     playEraSound(selectedEra.value.id)
   }
+  void nextTick(updateTimelineScrollState)
   window.addEventListener('keydown', handleKeydown)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydown)
   if (highlightTimer !== undefined) window.clearTimeout(highlightTimer)
+  if (detailScrollFrame !== undefined) window.cancelAnimationFrame(detailScrollFrame)
+  if (pageScrollFrame !== undefined) window.cancelAnimationFrame(pageScrollFrame)
   stopEraSound(true)
   document.title = GALLERY_TITLE
 })
 </script>
 
 <template>
-  <div ref="pageScrollRef" class="history-page" :style="pageAccentStyle">
+  <div
+    ref="pageScrollRef"
+    class="history-page"
+    :style="pageAccentStyle"
+    @scroll.passive="handlePageScroll"
+  >
     <div class="history-backdrop" aria-hidden="true">
       <div
         class="history-backdrop__photo"
@@ -580,6 +780,72 @@ onBeforeUnmount(() => {
       </footer>
     </div>
 
+    <nav
+      v-if="activeHistoryView === 'timeline' && !selectedEra && !selectedCountry && timelineRailEras.length"
+      class="timeline-rail"
+      aria-label="全纪元竖直导航滚动条"
+      :style="{
+        '--rail-accent': activeTimelineEra.accent,
+        '--rail-accent-rgb': activeTimelineEra.accentRgb,
+      }"
+    >
+      <button
+        type="button"
+        class="timeline-rail__edge"
+        title="回到顶部"
+        aria-label="回到顶部"
+        :disabled="pageScrollProgress <= 0.005"
+        @click="scrollTimelineToTop"
+      >
+        <span class="timeline-rail__label"><strong>回到顶部</strong></span>
+        <ArrowUp :size="13" :stroke-width="2.2" aria-hidden="true" />
+      </button>
+
+      <div class="timeline-rail__body">
+        <span class="timeline-rail__track" aria-hidden="true">
+          <span
+            class="timeline-rail__fill"
+            :style="{ height: `${pageScrollProgress * 100}%` }"
+          />
+        </span>
+        <div class="timeline-rail__nodes">
+          <button
+            v-for="era in timelineRailEras"
+            :key="era.id"
+            type="button"
+            class="timeline-rail__node"
+            :class="{ 'is-active': activeTimelineEraId === era.id }"
+            :style="{
+              '--node-accent': era.accent,
+              '--node-accent-rgb': era.accentRgb,
+            }"
+            :title="`${era.order} ${era.title}（${era.timeRange}）`"
+            :aria-label="`跳转到 ${era.order} ${era.title}`"
+            :aria-current="activeTimelineEraId === era.id ? 'true' : undefined"
+            @click="jumpToEra(era)"
+          >
+            <span class="timeline-rail__label">
+              <strong>{{ era.order }} · {{ era.title }}</strong>
+              <small>{{ era.timeRange }}</small>
+            </span>
+            <span class="timeline-rail__dot" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        class="timeline-rail__edge"
+        title="直达底部"
+        aria-label="直达底部"
+        :disabled="pageScrollProgress >= 0.995"
+        @click="scrollTimelineToBottom"
+      >
+        <span class="timeline-rail__label"><strong>直达底部</strong></span>
+        <ArrowDown :size="13" :stroke-width="2.2" aria-hidden="true" />
+      </button>
+    </nav>
+
     <Transition name="detail-modal">
       <div
         v-if="selectedEra && selectedPhase"
@@ -593,7 +859,11 @@ onBeforeUnmount(() => {
         }"
         @click.self="closeEra"
       >
-        <div ref="detailScrollRef" class="detail-sheet">
+        <div
+          ref="detailScrollRef"
+          class="detail-sheet"
+          @scroll.passive="handleDetailScroll"
+        >
           <div class="detail-sheet__topbar">
             <button type="button" class="detail-close" @click="closeEra">
               <ArrowLeft :size="16" :stroke-width="2" aria-hidden="true" />
@@ -650,7 +920,7 @@ onBeforeUnmount(() => {
           </div>
 
           <article class="detail-body">
-            <header class="detail-hero">
+            <header class="detail-hero" data-detail-section="intro">
               <span class="detail-hero__watermark" aria-hidden="true">{{ selectedEra.order }}</span>
               <div class="detail-hero__grid">
                 <div class="detail-hero__copy">
@@ -711,7 +981,11 @@ onBeforeUnmount(() => {
               </div>
             </header>
 
-            <section class="detail-metrics" aria-label="纪元关键指标">
+            <section
+              class="detail-metrics"
+              aria-label="纪元关键指标"
+              data-detail-section="metrics"
+            >
               <div
                 v-for="metric in selectedEra.metrics"
                 :key="metric.label"
@@ -722,7 +996,7 @@ onBeforeUnmount(() => {
               </div>
             </section>
 
-            <section class="detail-section">
+            <section class="detail-section" data-detail-section="overview">
               <h3 class="detail-section__title">纪元综述</h3>
               <div class="detail-overview">
                 <p v-for="(paragraph, idx) in selectedEra.overview" :key="idx">
@@ -731,7 +1005,7 @@ onBeforeUnmount(() => {
               </div>
             </section>
 
-            <section class="detail-section">
+            <section class="detail-section" data-detail-section="milestones">
               <h3 class="detail-section__title">关键节点事件</h3>
               <ol class="sub-timeline">
                 <li
@@ -749,13 +1023,13 @@ onBeforeUnmount(() => {
               </ol>
             </section>
 
-            <section class="detail-turning">
+            <section class="detail-turning" data-detail-section="turning">
               <p class="detail-turning__eyebrow">TURNING POINT · 纪元转折</p>
               <h3>{{ selectedEra.turningPoint.title }}</h3>
               <p>{{ selectedEra.turningPoint.description }}</p>
             </section>
 
-            <blockquote class="detail-quote">
+            <blockquote class="detail-quote" data-detail-section="quote">
               <p>“{{ selectedEra.quote.text }}”</p>
               <footer>—— {{ selectedEra.quote.author }}</footer>
             </blockquote>
@@ -799,6 +1073,31 @@ onBeforeUnmount(() => {
             </nav>
           </article>
         </div>
+
+        <nav class="detail-rail" aria-label="纪元详情章节导航">
+          <span class="detail-rail__track" aria-hidden="true">
+            <span
+              class="detail-rail__fill"
+              :style="{ height: `${detailScrollProgress * 100}%` }"
+            />
+          </span>
+          <div class="detail-rail__nodes">
+            <button
+              v-for="section in eraDetailSections"
+              :key="section.id"
+              type="button"
+              class="detail-rail__node"
+              :class="{ 'is-active': activeDetailSection === section.id }"
+              :aria-label="`跳转到${section.label}`"
+              :aria-current="activeDetailSection === section.id ? 'true' : undefined"
+              :title="section.label"
+              @click="jumpToDetailSection(section.id)"
+            >
+              <span class="detail-rail__label">{{ section.label }}</span>
+              <span class="detail-rail__dot" aria-hidden="true" />
+            </button>
+          </div>
+        </nav>
       </div>
     </Transition>
 
@@ -815,7 +1114,11 @@ onBeforeUnmount(() => {
         }"
         @click.self="closeCountry"
       >
-        <div ref="countryDetailScrollRef" class="detail-sheet">
+        <div
+          ref="countryDetailScrollRef"
+          class="detail-sheet"
+          @scroll.passive="handleDetailScroll"
+        >
           <div class="detail-sheet__topbar">
             <button type="button" class="detail-close" @click="closeCountry">
               <ArrowLeft :size="16" :stroke-width="2" aria-hidden="true" />
@@ -862,7 +1165,7 @@ onBeforeUnmount(() => {
           </div>
 
           <article class="detail-body">
-            <header class="detail-hero">
+            <header class="detail-hero" data-detail-section="intro">
               <span class="detail-hero__watermark" aria-hidden="true">
                 {{ String(selectedCountryIndex + 1).padStart(2, '0') }}
               </span>
@@ -890,7 +1193,11 @@ onBeforeUnmount(() => {
               </div>
             </header>
 
-            <section class="detail-metrics" aria-label="国家概况指标">
+            <section
+              class="detail-metrics"
+              aria-label="国家概况指标"
+              data-detail-section="metrics"
+            >
               <div class="metric-card">
                 <span class="metric-card__label">文明源头</span>
                 <strong class="metric-card__value">{{ selectedCountry.civilizationOrigin }}</strong>
@@ -916,14 +1223,14 @@ onBeforeUnmount(() => {
               </div>
             </section>
 
-            <section class="detail-section">
+            <section class="detail-section" data-detail-section="overview">
               <h3 class="detail-section__title">文明总览</h3>
               <div class="detail-overview">
                 <p>{{ selectedCountry.summary }}</p>
               </div>
             </section>
 
-            <section class="detail-section">
+            <section class="detail-section" data-detail-section="stages">
               <h3 class="detail-section__title">历史进程时间轴</h3>
               <ol class="sub-timeline">
                 <li
@@ -944,13 +1251,13 @@ onBeforeUnmount(() => {
               </ol>
             </section>
 
-            <section class="detail-turning">
+            <section class="detail-turning" data-detail-section="legacy">
               <p class="detail-turning__eyebrow">CIVILIZATION LEGACY · 历史遗产与世界影响</p>
               <h3>{{ selectedCountry.name }}留给世界的印记</h3>
               <p>{{ selectedCountry.legacy }}</p>
             </section>
 
-            <blockquote class="detail-quote">
+            <blockquote class="detail-quote" data-detail-section="quote">
               <p>“{{ selectedCountry.quote.text }}”</p>
               <footer>—— {{ selectedCountry.quote.author }}</footer>
             </blockquote>
@@ -994,6 +1301,31 @@ onBeforeUnmount(() => {
             </nav>
           </article>
         </div>
+
+        <nav class="detail-rail" aria-label="国家详情章节导航">
+          <span class="detail-rail__track" aria-hidden="true">
+            <span
+              class="detail-rail__fill"
+              :style="{ height: `${detailScrollProgress * 100}%` }"
+            />
+          </span>
+          <div class="detail-rail__nodes">
+            <button
+              v-for="section in countryDetailSections"
+              :key="section.id"
+              type="button"
+              class="detail-rail__node"
+              :class="{ 'is-active': activeDetailSection === section.id }"
+              :aria-label="`跳转到${section.label}`"
+              :aria-current="activeDetailSection === section.id ? 'true' : undefined"
+              :title="section.label"
+              @click="jumpToDetailSection(section.id)"
+            >
+              <span class="detail-rail__label">{{ section.label }}</span>
+              <span class="detail-rail__dot" aria-hidden="true" />
+            </button>
+          </div>
+        </nav>
       </div>
     </Transition>
   </div>
@@ -1808,6 +2140,321 @@ onBeforeUnmount(() => {
   scrollbar-width: thin;
 }
 
+/* Vertical timeline era rail (fixed scrollbar with all era nodes) */
+.timeline-rail {
+  position: fixed;
+  top: 50%;
+  right: clamp(10px, 1.8vw, 24px);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  width: 26px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.timeline-rail__body {
+  position: relative;
+  width: 100%;
+}
+
+.timeline-rail__edge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-right: -3px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 50%;
+  background: rgba(11, 14, 20, 0.84);
+  color: var(--muted);
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    color 0.18s ease,
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.18s ease,
+    opacity 0.18s ease;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.timeline-rail__edge:focus-visible {
+  outline: none;
+}
+
+.timeline-rail__edge:not(:disabled):hover,
+.timeline-rail__edge:not(:disabled):focus-visible {
+  border-color: rgba(var(--rail-accent-rgb), 0.7);
+  background: rgba(var(--rail-accent-rgb), 0.16);
+  color: #fff;
+  box-shadow: 0 0 12px rgba(var(--rail-accent-rgb), 0.42);
+}
+
+.timeline-rail__edge:not(:disabled):hover .timeline-rail__label,
+.timeline-rail__edge:not(:disabled):focus-visible .timeline-rail__label {
+  border-color: rgba(var(--rail-accent-rgb), 0.48);
+  opacity: 1;
+  transform: translateY(-50%);
+}
+
+.timeline-rail__edge:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+.timeline-rail__track {
+  position: absolute;
+  top: 12px;
+  right: 8px;
+  bottom: 12px;
+  width: 2px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.timeline-rail__fill {
+  display: block;
+  width: 100%;
+  height: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    180deg,
+    rgba(var(--rail-accent-rgb), 0.35),
+    var(--rail-accent)
+  );
+  transition: height 0.24s ease;
+}
+
+.timeline-rail__nodes {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  width: 100%;
+}
+
+.timeline-rail__node {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  height: clamp(22px, 3.4vh, 28px);
+  padding: 0 5px 0 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.timeline-rail__node:focus-visible {
+  outline: none;
+}
+
+.timeline-rail__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.48);
+  border-radius: 50%;
+  background: #0b0e14;
+  transition:
+    transform 0.18s ease,
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.timeline-rail__node:hover .timeline-rail__dot,
+.timeline-rail__node:focus-visible .timeline-rail__dot {
+  border-color: var(--node-accent);
+  background: rgba(var(--node-accent-rgb), 0.35);
+}
+
+.timeline-rail__node.is-active .timeline-rail__dot {
+  border-color: var(--node-accent);
+  background: var(--node-accent);
+  box-shadow:
+    0 0 0 4px rgba(var(--node-accent-rgb), 0.18),
+    0 0 14px rgba(var(--node-accent-rgb), 0.65);
+  transform: scale(1.35);
+}
+
+.timeline-rail__label {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 10px);
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(11, 14, 20, 0.88);
+  color: var(--soft);
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%) translateX(6px);
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease,
+    color 0.18s ease,
+    border-color 0.18s ease;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.timeline-rail__label strong {
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+}
+
+.timeline-rail__label small {
+  color: var(--muted);
+  font-size: 0.65rem;
+  font-weight: 400;
+}
+
+.timeline-rail__node.is-active .timeline-rail__label,
+.timeline-rail__node:hover .timeline-rail__label,
+.timeline-rail__node:focus-visible .timeline-rail__label {
+  border-color: rgba(var(--node-accent-rgb), 0.48);
+  opacity: 1;
+  transform: translateY(-50%);
+}
+
+/* Vertical detail section rail (scrollbar with current section node) */
+.detail-rail {
+  position: absolute;
+  top: 50%;
+  right: calc(max(clamp(12px, 2.5vw, 28px), (100vw - 920px) / 2) + 14px);
+  z-index: 7;
+  width: 24px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.detail-rail__track {
+  position: absolute;
+  top: 13px;
+  right: 7px;
+  bottom: 13px;
+  width: 2px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.detail-rail__fill {
+  display: block;
+  width: 100%;
+  height: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    180deg,
+    rgba(var(--detail-accent-rgb), 0.35),
+    var(--detail-accent)
+  );
+  transition: height 0.24s ease;
+}
+
+.detail-rail__nodes {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  width: 100%;
+}
+
+.detail-rail__node {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  height: 26px;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.detail-rail__node:focus-visible {
+  outline: none;
+}
+
+.detail-rail__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.48);
+  border-radius: 50%;
+  background: #0b0e14;
+  transition:
+    transform 0.18s ease,
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.detail-rail__node:hover .detail-rail__dot {
+  border-color: rgba(var(--detail-accent-rgb), 0.85);
+}
+
+.detail-rail__node.is-active .detail-rail__dot {
+  border-color: var(--detail-accent);
+  background: var(--detail-accent);
+  box-shadow:
+    0 0 0 4px rgba(var(--detail-accent-rgb), 0.16),
+    0 0 14px rgba(var(--detail-accent-rgb), 0.65);
+  transform: scale(1.35);
+}
+
+.detail-rail__label {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 8px);
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(11, 14, 20, 0.88);
+  color: var(--soft);
+  font-size: 0.7rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%) translateX(6px);
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease,
+    color 0.18s ease,
+    border-color 0.18s ease;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.detail-rail__node.is-active .detail-rail__label,
+.detail-rail__node:hover .detail-rail__label,
+.detail-rail__node:focus-visible .detail-rail__label {
+  border-color: rgba(var(--detail-accent-rgb), 0.42);
+  color: #fff;
+  opacity: 1;
+  transform: translateY(-50%);
+}
+
 .detail-sheet__topbar {
   position: sticky;
   top: 0;
@@ -2450,6 +3097,42 @@ onBeforeUnmount(() => {
     align-items: flex-start;
     text-align: left;
   }
+
+  .timeline-rail {
+    right: 6px;
+    width: 20px;
+  }
+
+  .timeline-rail__edge {
+    width: 20px;
+    height: 20px;
+    margin-right: -3px;
+  }
+
+  .timeline-rail__track {
+    right: 6px;
+  }
+
+  .timeline-rail__node {
+    padding-right: 3px;
+  }
+
+  .timeline-rail__label {
+    display: none;
+  }
+
+  .detail-rail {
+    right: 6px;
+    width: 22px;
+  }
+
+  .detail-body {
+    padding-right: 34px;
+  }
+
+  .detail-rail__label {
+    display: none;
+  }
 }
 
 :global(:root[data-device='mobile']) .history-backdrop__photo {
@@ -2460,6 +3143,8 @@ onBeforeUnmount(() => {
 :global(:root[data-device='mobile']) .history-back,
 :global(:root[data-device='mobile']) .phase-pill,
 :global(:root[data-device='mobile']) .macro-rail,
+:global(:root[data-device='mobile']) .timeline-rail__edge,
+:global(:root[data-device='mobile']) .timeline-rail__label,
 :global(:root[data-device='mobile']) .era-card,
 :global(:root[data-device='mobile']) .detail-overlay,
 :global(:root[data-device='mobile']) .detail-sheet__topbar,
@@ -2494,6 +3179,13 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .history-backdrop__glow,
   .era-card,
+  .timeline-rail__edge,
+  .timeline-rail__fill,
+  .timeline-rail__dot,
+  .timeline-rail__label,
+  .detail-rail__fill,
+  .detail-rail__dot,
+  .detail-rail__label,
   .detail-modal-enter-active,
   .detail-modal-leave-active,
   .detail-modal-enter-active .detail-sheet,

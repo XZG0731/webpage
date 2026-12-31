@@ -6,8 +6,10 @@ import {
   Compass,
   Gamepad2,
   Gauge,
+  Grid3X3,
   Palette,
   Sparkles,
+  Zap,
 } from 'lucide-vue-next'
 import {
   siBehance,
@@ -41,6 +43,12 @@ export interface NavLink {
   hint?: string
 }
 
+export interface NavCategoryTab {
+  id: string
+  label: string
+  links: NavLink[]
+}
+
 export interface NavCategory {
   id: string
   title: string
@@ -50,6 +58,8 @@ export interface NavCategory {
   effectTheme: EffectTheme
   backdropGradient: string
   links: NavLink[]
+  /** 可选子标签分组；配置后在展开面板顶部显示切换标签。 */
+  tabs?: NavCategoryTab[]
 }
 
 export interface SearchProvider {
@@ -139,6 +149,42 @@ export const navCategories: readonly NavCategory[] = [
       { name: 'QQ音乐', url: 'https://y.qq.com/', icon: siQq },
       { name: 'Steam', url: 'https://store.steampowered.com/', icon: siSteam },
     ],
+    tabs: [
+      {
+        id: 'media',
+        label: '影音',
+        links: [
+          { name: '哔哩哔哩', url: 'https://www.bilibili.com/', icon: siBilibili },
+          { name: 'YouTube', url: 'https://www.youtube.com/', icon: siYoutube },
+          { name: 'QQ音乐', url: 'https://y.qq.com/', icon: siQq },
+          { name: 'Steam', url: 'https://store.steampowered.com/', icon: siSteam },
+        ],
+      },
+      {
+        id: 'games',
+        label: '游戏',
+        links: [
+          {
+            name: '星穹抽卡',
+            url: '#/gacha',
+            lucideIcon: Sparkles,
+            hint: '单抽 / 十连 · 5星保底 · 图鉴收集',
+          },
+          {
+            name: '数独游戏',
+            url: '#/sudoku',
+            lucideIcon: Grid3X3,
+            hint: '九宫格推理 · 四档难度 · 笔记 / 提示',
+          },
+          {
+            name: '霓虹弹球',
+            url: '#/breaker',
+            lucideIcon: Zap,
+            hint: '粒子拖尾 · 多球分裂 · 激光道具 · 赛博打砖块',
+          },
+        ],
+      },
+    ],
   },
   {
     id: 'services',
@@ -155,12 +201,6 @@ export const navCategories: readonly NavCategory[] = [
         url: '#/services',
         lucideIcon: Compass,
         hint: 'Caddy · 青龙面板 · Redis · MySQL 等服务配置与状态',
-      },
-      {
-        name: '星穹抽卡',
-        url: '#/gacha',
-        lucideIcon: Sparkles,
-        hint: '单抽 / 十连 · 5星保底 · 图鉴收集',
       },
       { name: '状态监控', url: '#/monitor', lucideIcon: Gauge, hint: 'Linux 服务器 · 实时性能指标' },
       {

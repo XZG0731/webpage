@@ -13,7 +13,6 @@ import {
   RefreshCw,
   Server,
   ShieldCheck,
-  Sparkles,
   Terminal,
 } from 'lucide-vue-next'
 import type {
@@ -194,10 +193,6 @@ onBeforeUnmount(() => {
             <Images :size="15" :stroke-width="1.9" aria-hidden="true" />
             <span>返回主页</span>
           </button>
-          <a href="#/gacha" class="nav-pill nav-pill--gacha">
-            <Sparkles :size="15" :stroke-width="1.9" aria-hidden="true" />
-            <span>星穹抽卡</span>
-          </a>
         </div>
 
         <button
@@ -480,13 +475,6 @@ onBeforeUnmount(() => {
   border-color: rgba(56, 189, 248, 0.35);
   background: rgba(14, 116, 144, 0.25);
   color: #bae6fd;
-}
-
-.nav-pill--gacha {
-  text-decoration: none;
-  border-color: rgba(251, 191, 36, 0.42);
-  background: linear-gradient(135deg, rgba(146, 64, 14, 0.36), rgba(107, 33, 168, 0.36));
-  color: #fde68a;
 }
 
 .is-spinning {

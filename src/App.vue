@@ -20,6 +20,8 @@ const NavigationHome = defineAsyncComponent(loadNavigationHome)
 const NewsHome = defineAsyncComponent(loadNewsHome)
 const ServicesHome = defineAsyncComponent(() => import('@/views/ServicesHome.vue'))
 const GachaHome = defineAsyncComponent(() => import('@/views/GachaHome.vue'))
+const SudokuHome = defineAsyncComponent(() => import('@/views/SudokuHome.vue'))
+const NeonBreakerHome = defineAsyncComponent(() => import('@/views/NeonBreakerHome.vue'))
 const TechHome = defineAsyncComponent(loadTechHome)
 
 const preloadedDestinations = new Set<string>()
@@ -115,7 +117,17 @@ const displayedIndex = computed(
 
 const displayedItem = computed(() => galleryItems[displayedIndex.value] ?? galleryItems[0]!)
 
-type AppView = 'gallery' | 'guide' | 'monitor' | 'history' | 'services' | 'gacha' | 'tech' | 'news'
+type AppView =
+  | 'gallery'
+  | 'guide'
+  | 'monitor'
+  | 'history'
+  | 'services'
+  | 'gacha'
+  | 'sudoku'
+  | 'breaker'
+  | 'tech'
+  | 'news'
 
 function parseHash(): { view: AppView; historyEraId: string | null } {
   const path = window.location.hash.replace(/^#\/?/, '').replace(/\/$/, '')
@@ -125,6 +137,8 @@ function parseHash(): { view: AppView; historyEraId: string | null } {
   if (path === 'monitor') return { view: 'monitor', historyEraId: null }
   if (path === 'services') return { view: 'services', historyEraId: null }
   if (path === 'gacha') return { view: 'gacha', historyEraId: null }
+  if (path === 'sudoku') return { view: 'sudoku', historyEraId: null }
+  if (path === 'breaker') return { view: 'breaker', historyEraId: null }
   if (path === 'history') return { view: 'history', historyEraId: null }
   if (path.startsWith('history/')) {
     const eraId = decodeURIComponent(path.slice('history/'.length))
@@ -445,6 +459,16 @@ onBeforeUnmount(() => {
   />
   <GachaHome
     v-else-if="currentView === 'gacha'"
+    @back="returnToGuide"
+    @gallery="closeGuide"
+  />
+  <SudokuHome
+    v-else-if="currentView === 'sudoku'"
+    @back="returnToGuide"
+    @gallery="closeGuide"
+  />
+  <NeonBreakerHome
+    v-else-if="currentView === 'breaker'"
     @back="returnToGuide"
     @gallery="closeGuide"
   />
