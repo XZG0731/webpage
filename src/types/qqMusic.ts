@@ -38,13 +38,28 @@ export interface QqPlaylistDetail {
 
 export interface QqAccountStatus {
   configured: boolean
-  source: 'header' | 'env' | 'none'
+  source: 'header' | 'saved' | 'env' | 'none'
   loggedIn: boolean
   uin: string | null
   nickname: string | null
   avatar: string | null
   playlists: QqPlaylistSummary[]
   error: string | null
+}
+
+export interface QqQrCreateResult {
+  sessionId: string
+  qrImage: string
+  expiresInSec: number
+}
+
+export interface QqQrStatusResult {
+  state: 'waiting' | 'scanned' | 'expired' | 'success' | 'error'
+  message: string
+  cookie?: string
+  uin?: string
+  nickname?: string
+  savedToServer?: boolean
 }
 
 export interface QqLyricLine {

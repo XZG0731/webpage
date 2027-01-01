@@ -17,6 +17,7 @@ import {
   PinOff,
   Play,
   Plus,
+  QrCode,
   RefreshCw,
   Repeat,
   Repeat1,
@@ -84,6 +85,8 @@ const {
   refreshAccount,
   saveCookie,
   clearCookie,
+  createQrLogin,
+  pollQrLogin,
   selectPlaylist,
   runSearch,
   playTrack,
@@ -105,6 +108,13 @@ const cookieDraft = ref(savedCookie.value)
 const userKeyDraft = ref(customUserKey.value)
 const customPlaylistId = ref('')
 const savingCookie = ref(false)
+const saveToServer = ref(true)
+const showManualCookie = ref(false)
+const qrSessionId = ref('')
+const qrImage = ref('')
+const qrState = ref<'idle' | 'loading' | 'waiting' | 'scanned' | 'expired' | 'success' | 'error'>('idle')
+const qrMessage = ref('点击下方按钮生成手机 QQ 扫码登录二维码')
+let qrPollTimer: number | undefined
 const playlistPickerOpen = ref(false)
 const pickerTrack = ref<QqTrack | null>(null)
 const newPlaylistName = ref('')
@@ -223,7 +233,7 @@ function toggleDrawer(tab?: DrawerTab) {
 async function handleSaveCookie() {
   savingCookie.value = true
   try {
-    await saveCookie(cookieDraft.value)
+    await saveCookie(cookieDraft.value, saveToServer.value)
     if (account.value?.loggedIn) {
       activeTab.value = 'playlist'
     }
@@ -234,8 +244,68 @@ async function handleSaveCookie() {
 
 async function handleClearCookie() {
   cookieDraft.value = ''
-  await clearCookie()
+  await clearCookie(account.value?.source === 'saved' || saveToServer.value)
 }
+
+function stopQrPolling() {
+  if (qrPollTimer !== undefined) {
+    window.clearTimeout(qrPollTimer)
+    qrPollTimer = undefined
+  }
+}
+
+async function startQrLogin() {
+  stopQrPolling()
+  qrState.value = 'loading'
+  qrMessage.value = '正在向 QQ 申请登录二维码…'
+  qrImage.value = ''
+  qrSessionId.value = ''
+  try {
+    const res = await createQrLogin()
+    qrSessionId.value = res.sessionId
+    qrImage.value = res.qrImage
+    qrState.value = 'waiting'
+    qrMessage.value = '请使用手机 QQ 扫描二维码'
+    scheduleQrPoll(res.sessionId)
+  } catch (err) {
+    qrState.value = 'error'
+    qrMessage.value = err instanceof Error ? err.message : '获取二维码失败，请重试'
+  }
+}
+
+function scheduleQrPoll(sessionId: string) {
+  stopQrPolling()
+  qrPollTimer = window.setTimeout(async () => {
+    if (qrSessionId.value !== sessionId || !drawerOpen.value || activeTab.value !== 'account') return
+    const result = await pollQrLogin(sessionId, saveToServer.value)
+    if (qrSessionId.value !== sessionId) return
+    qrState.value = result.state
+    qrMessage.value = result.message
+    if (result.state === 'waiting' || result.state === 'scanned') {
+      scheduleQrPoll(sessionId)
+    } else if (result.state === 'success') {
+      stopQrPolling()
+      window.setTimeout(() => {
+        if (account.value?.loggedIn && activeTab.value === 'account') {
+          activeTab.value = 'playlist'
+        }
+      }, 900)
+    }
+  }, 1800)
+}
+
+watch(
+  [drawerOpen, activeTab, isLoggedIn],
+  ([open, tab, logged]) => {
+    if (open && tab === 'account' && !logged) {
+      if (qrState.value === 'idle' || qrState.value === 'expired' || qrState.value === 'error') {
+        void startQrLogin()
+      }
+    } else {
+      stopQrPolling()
+    }
+  },
+)
 
 async function handleImportPlaylist() {
   const raw = customPlaylistId.value.trim()
@@ -344,6 +414,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearCloseTimer()
+  stopQrPolling()
   document.removeEventListener('pointerdown', handleDocumentPointerDown)
   document.removeEventListener('keydown', handleDocumentKeydown)
 })
@@ -1034,13 +1105,19 @@ onBeforeUnmount(() => {
                   </p>
                   <p class="qq-account-card__desc">
                     <template v-if="isLoggedIn">
-                      登录态来源：{{ account?.source === 'env' ? '服务端 .env.local' : '本地浏览器存储' }}
+                      登录态来源：{{
+                        account?.source === 'saved'
+                          ? '服务端自动持久化（多设备共享）'
+                          : account?.source === 'env'
+                            ? '服务端 .env.local'
+                            : '本地浏览器存储'
+                      }}
                     </template>
                     <template v-else-if="account?.error">
                       {{ account.error }}
                     </template>
                     <template v-else>
-                      复用你在浏览器中已登录的 y.qq.com Cookie
+                      使用手机 QQ 扫码即可自动保存 Cookie 并同步歌单
                     </template>
                   </p>
                 </div>
@@ -1061,44 +1138,131 @@ onBeforeUnmount(() => {
               </button>
             </div>
 
-            <ol class="qq-guide-steps">
-              <li>
-                在当前浏览器打开
-                <a href="https://y.qq.com" target="_blank" rel="noopener noreferrer">
-                  y.qq.com <ExternalLink :size="11" aria-hidden="true" />
-                </a>
-                并确认已登录 QQ 账号
-              </li>
-              <li>按 <code>F12</code> → <strong>Network</strong> → 刷新页面 → 任意选中一个 <code>y.qq.com</code> 请求</li>
-              <li>在 Request Headers 中复制完整的 <code>Cookie</code> 值粘贴到下方（也可写入 <code>.env.local</code> 的 <code>QQ_MUSIC_COOKIE</code>）</li>
-            </ol>
+            <!-- QQ QR Code Scan Login Card -->
+            <div class="qq-qr-card">
+              <div class="qq-qr-card__head">
+                <div class="qq-qr-card__title">
+                  <QrCode :size="15" aria-hidden="true" />
+                  <span>{{ isLoggedIn ? '重新扫码 / 切换 QQ 账号' : '手机 QQ 扫码登录' }}</span>
+                </div>
+                <button
+                  type="button"
+                  class="qq-qr-refresh"
+                  :disabled="qrState === 'loading'"
+                  @click="startQrLogin"
+                >
+                  <RefreshCw :size="12" :class="{ 'qq-spin': qrState === 'loading' }" aria-hidden="true" />
+                  <span>{{ qrImage ? '刷新二维码' : '获取二维码' }}</span>
+                </button>
+              </div>
 
-            <textarea
-              v-model="cookieDraft"
-              class="qq-cookie-input"
-              rows="3"
-              placeholder="粘贴 y.qq.com 的完整 Cookie（包含 uin / qqmusic_key 等字段）…"
-              aria-label="QQ 音乐 Cookie"
-            />
+              <div v-if="qrImage || qrState === 'loading'" class="qq-qr-stage">
+                <div class="qq-qr-frame" :class="`is-${qrState}`">
+                  <LoaderCircle
+                    v-if="qrState === 'loading'"
+                    :size="28"
+                    class="qq-spin qq-qr-loader"
+                    aria-hidden="true"
+                  />
+                  <img
+                    v-else-if="qrImage"
+                    :src="qrImage"
+                    alt="QQ 音乐扫码登录二维码"
+                    class="qq-qr-img"
+                  />
+                  <button
+                    v-if="qrState === 'expired' || qrState === 'error'"
+                    type="button"
+                    class="qq-qr-overlay"
+                    @click="startQrLogin"
+                  >
+                    <RefreshCw :size="18" aria-hidden="true" />
+                    <span>点击刷新</span>
+                  </button>
+                </div>
 
-            <div class="qq-cookie-actions">
+                <div class="qq-qr-info">
+                  <p class="qq-qr-status" :class="`is-${qrState}`">{{ qrMessage }}</p>
+                  <label class="qq-qr-sync-opt">
+                    <input v-model="saveToServer" type="checkbox" />
+                    <span>同步保存到服务端（换设备/清缓存免重登）</span>
+                  </label>
+                </div>
+              </div>
+
+              <div v-else class="qq-qr-idle-bar">
+                <label class="qq-qr-sync-opt">
+                  <input v-model="saveToServer" type="checkbox" />
+                  <span>同步保存到服务端（多设备免重登）</span>
+                </label>
+                <button
+                  v-if="hasLocalCookie || account?.source === 'saved'"
+                  type="button"
+                  class="qq-danger-btn"
+                  @click="handleClearCookie"
+                >
+                  <Trash2 :size="13" aria-hidden="true" />
+                  退出登录
+                </button>
+              </div>
+            </div>
+
+            <!-- Collapsible Manual Cookie Fallback -->
+            <div class="qq-manual-wrap">
               <button
                 type="button"
-                class="qq-primary-btn"
-                :disabled="savingCookie || !cookieDraft.trim()"
-                @click="handleSaveCookie"
+                class="qq-manual-toggle"
+                @click="showManualCookie = !showManualCookie"
               >
-                {{ savingCookie ? '验证中…' : '保存并连接' }}
+                <KeyRound :size="12" aria-hidden="true" />
+                <span>{{ showManualCookie ? '收起手动粘贴 Cookie' : '高级选项：手动粘贴 y.qq.com Cookie' }}</span>
+                <ChevronDown
+                  :size="13"
+                  class="qq-manual-arrow"
+                  :class="{ 'is-open': showManualCookie }"
+                  aria-hidden="true"
+                />
               </button>
-              <button
-                v-if="hasLocalCookie"
-                type="button"
-                class="qq-danger-btn"
-                @click="handleClearCookie"
-              >
-                <Trash2 :size="13" aria-hidden="true" />
-                清除本地 Cookie
-              </button>
+
+              <div v-if="showManualCookie" class="qq-manual-body">
+                <ol class="qq-guide-steps">
+                  <li>
+                    打开
+                    <a href="https://y.qq.com" target="_blank" rel="noopener noreferrer">
+                      y.qq.com <ExternalLink :size="11" aria-hidden="true" />
+                    </a>
+                    并登录 QQ 账号，按 <code>F12</code> → <strong>Network</strong> 复制完整 <code>Cookie</code>
+                  </li>
+                </ol>
+
+                <textarea
+                  v-model="cookieDraft"
+                  class="qq-cookie-input"
+                  rows="3"
+                  placeholder="粘贴 y.qq.com 的完整 Cookie（包含 uin / qqmusic_key 等字段）…"
+                  aria-label="QQ 音乐 Cookie"
+                />
+
+                <div class="qq-cookie-actions">
+                  <button
+                    type="button"
+                    class="qq-primary-btn"
+                    :disabled="savingCookie || !cookieDraft.trim()"
+                    @click="handleSaveCookie"
+                  >
+                    {{ savingCookie ? '验证中…' : '保存并连接' }}
+                  </button>
+                  <button
+                    v-if="hasLocalCookie || account?.source === 'saved'"
+                    type="button"
+                    class="qq-danger-btn"
+                    @click="handleClearCookie"
+                  >
+                    <Trash2 :size="13" aria-hidden="true" />
+                    清除登录态
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
           <!-- Quick Add-to-Playlist / Create-Playlist Overlay -->
@@ -2449,6 +2613,189 @@ onBeforeUnmount(() => {
 
 .qq-cookie-input:focus {
   border-color: rgba(var(--qq-accent-rgb), 0.5);
+}
+
+.qq-qr-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.qq-qr-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.qq-qr-card__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.qq-qr-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.86);
+  font: inherit;
+  font-size: 0.7rem;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.qq-qr-refresh:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.qq-qr-stage {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.qq-qr-frame {
+  position: relative;
+  flex-shrink: 0;
+  width: 112px;
+  height: 112px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32);
+}
+
+.qq-qr-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.qq-qr-loader {
+  color: #1c2430;
+}
+
+.qq-qr-overlay {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: rgba(12, 16, 24, 0.82);
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.qq-qr-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.qq-qr-status {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.qq-qr-status.is-scanned {
+  color: #7dd3fc;
+}
+
+.qq-qr-status.is-success {
+  color: #6ee7b7;
+  font-weight: 600;
+}
+
+.qq-qr-status.is-expired,
+.qq-qr-status.is-error {
+  color: #fda4af;
+}
+
+.qq-qr-idle-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.qq-qr-sync-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.71rem;
+  color: rgba(255, 255, 255, 0.68);
+  cursor: pointer;
+  user-select: none;
+}
+
+.qq-qr-sync-opt input {
+  accent-color: var(--qq-accent);
+  margin: 0;
+}
+
+.qq-manual-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.qq-manual-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.62);
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.qq-manual-toggle:hover {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.qq-manual-arrow {
+  transition: transform 180ms ease;
+}
+
+.qq-manual-arrow.is-open {
+  transform: rotate(180deg);
+}
+
+.qq-manual-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .qq-cookie-actions {

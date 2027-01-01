@@ -740,7 +740,7 @@ void main() {
 `
 
 // ----------------------------------------------------------------------------
-// 4. HISTORY — Golden Cosmic Nebula + Temple Horizon + Time-Vortex Distortion
+// 4. HISTORY — Obsidian-Gold Cosmic Astrolabe Sky + Layered Acropolis Ridge
 // ----------------------------------------------------------------------------
 const SHADER_HISTORY = `${COMMON_GLSL}
 void main() {
@@ -748,50 +748,75 @@ void main() {
   float aspect = uRes.x / max(uRes.y, 1.0);
   vec2 m = uMouse * 0.5;
   vec2 p = vec2((uv.x - 0.5) * aspect, uv.y - 0.5);
-  vec2 center = vec2(0.0, 0.16) + m * 0.04;
+  vec2 center = vec2(0.0, 0.17) + m * 0.035;
   vec2 dp = p - center;
   float dist = length(dp);
   float ang = atan(dp.y, dp.x);
 
   // Subtle swirling time-vortex warp when clicked
   float warpCurve = uWarp * uWarp;
-  float swirl = warpCurve * 2.4 * exp(-dist * 1.8);
+  float swirl = warpCurve * 2.2 * exp(-dist * 1.8);
   mat2 sRot = mat2(cos(swirl), -sin(swirl), sin(swirl), cos(swirl));
   vec2 nebP = sRot * dp;
 
-  // Multi-octave domain-warped antique gold & obsidian cosmic nebula
+  // Multi-octave silky obsidian-indigo to champagne-gold cosmic veil
   vec2 q = vec2(
-    fbm(nebP * 2.4 + vec2(0.0, uTime * 0.04)),
-    fbm(nebP * 2.4 + vec2(5.2, 1.3) - vec2(uTime * 0.03, 0.0))
+    fbm(nebP * 2.1 + vec2(0.0, uTime * 0.028)),
+    fbm(nebP * 2.1 + vec2(5.2, 1.3) - vec2(uTime * 0.022, 0.0))
   );
-  float n = fbm(nebP * 2.6 + q * 2.1 + vec2(uTime * 0.025, -uTime * 0.02));
+  float n = fbm(nebP * 2.5 + q * 1.9 + vec2(uTime * 0.018, -uTime * 0.014));
+  float fineVeil = fbm(nebP * 5.4 - q * 1.3);
 
-  vec3 col = mix(vec3(0.03, 0.018, 0.035), vec3(0.14, 0.065, 0.03), clamp(1.0 - uv.y * 1.1, 0.0, 1.0));
-  vec3 goldNeb = mix(vec3(0.45, 0.16, 0.06), vec3(0.98, 0.66, 0.24), clamp(n * 1.35, 0.0, 1.0));
-  col += goldNeb * pow(n, 1.35) * (0.62 + uEnergy * 0.35 + warpCurve * 0.45);
+  // Museum-grade dark obsidian-navy crown transitioning into warm antique bronze horizon
+  vec3 topSky = vec3(0.024, 0.022, 0.052);
+  vec3 midSky = vec3(0.095, 0.056, 0.042);
+  vec3 lowGlow = vec3(0.24, 0.125, 0.052);
+  vec3 col = mix(lowGlow, midSky, smoothstep(0.18, 0.56, uv.y));
+  col = mix(col, topSky, smoothstep(0.48, 0.96, uv.y));
 
-  // Warm radial cathedral / chronometer sunbeams from the astrolabe center
-  float rays = 0.5 + 0.5 * sin(ang * 10.0 + uTime * (0.25 + warpCurve * 3.5));
-  float rays2 = 0.5 + 0.5 * cos(ang * 16.0 - uTime * (0.18 + warpCurve * 2.6));
-  col += vec3(1.0, 0.78, 0.38) * pow(rays * rays2, 2.2) * exp(-dist * 1.9) * (0.28 + uEnergy * 0.22 + warpCurve * 0.42);
+  // Silky antique gold & burnished amber cosmic nebula ribbons
+  vec3 goldNeb = mix(vec3(0.42, 0.20, 0.08), vec3(0.98, 0.76, 0.40), clamp(n * 1.25 + fineVeil * 0.25, 0.0, 1.0));
+  col += goldNeb * pow(n, 1.55) * (0.42 + uEnergy * 0.24 + warpCurve * 0.35) * smoothstep(0.98, 0.18, uv.y);
 
-  // Luminous golden core behind the clockwork gears
-  col += vec3(1.0, 0.84, 0.48) * exp(-dist * 3.8) * (0.48 + uEnergy * 0.28 + warpCurve * 0.55);
+  // Refined champagne cathedral rays radiating softly from the astrolabe center
+  float raysA = 0.5 + 0.5 * sin(ang * 8.0 + uTime * (0.16 + warpCurve * 2.8));
+  float raysB = 0.5 + 0.5 * cos(ang * 14.0 - uTime * (0.12 + warpCurve * 2.1));
+  float rayMask = pow(raysA * 0.55 + raysB * 0.45, 2.8) * exp(-dist * 2.15);
+  col += vec3(1.0, 0.84, 0.52) * rayMask * (0.24 + uEnergy * 0.18 + warpCurve * 0.36);
 
-  // Deep starfield
-  col += vec3(1.0, 0.9, 0.72) * starLayer(p + m * 0.025, 24.0, 0.91, uTime) * 0.75;
-  col += vec3(1.0, 0.76, 0.45) * starLayer(p * 1.2 - m * 0.03 + 7.1, 40.0, 0.94, uTime) * 0.45;
+  // Subtle concentric astrolabe celestial halo rings in the sky
+  float haloRing1 = exp(-pow((dist - 0.26) * 42.0, 2.0)) * 0.14;
+  float haloRing2 = exp(-pow((dist - 0.41) * 55.0, 2.0)) * 0.09;
+  col += vec3(1.0, 0.86, 0.58) * (haloRing1 + haloRing2) * (0.75 + uEnergy * 0.45);
 
-  // Warm grounded silhouette horizon of the ancient Acropolis hill
-  float hillH = 0.24 + 0.025 * sin(p.x * 3.2 + 1.1) + 0.012 * fbm(vec2(p.x * 6.0, 1.0));
-  if (uv.y < hillH) {
-    float edge = smoothstep(hillH, hillH - 0.015, uv.y);
-    vec3 hillCol = mix(vec3(0.14, 0.07, 0.03), vec3(0.02, 0.01, 0.008), clamp((hillH - uv.y) * 5.0, 0.0, 1.0));
-    col = mix(col, hillCol, edge);
+  // Warm incandescent champagne core behind the chronometer
+  col += vec3(1.0, 0.88, 0.60) * exp(-dist * 4.4) * (0.46 + uEnergy * 0.24 + warpCurve * 0.48);
+
+  // Multi-tier crisp classical night starfield (higher sky)
+  float starFade = smoothstep(0.26, 0.72, uv.y);
+  col += vec3(1.0, 0.94, 0.82) * starLayer(p + m * 0.02, 22.0, 0.915, uTime) * 0.82 * starFade;
+  col += vec3(0.95, 0.82, 0.60) * starLayer(p * 1.25 - m * 0.025 + 7.1, 38.0, 0.935, uTime) * 0.48 * starFade;
+
+  // Distant hazy Aegean mountain range behind the Acropolis
+  float farRidge = 0.295 + 0.032 * sin(p.x * 2.4 - 0.6) + 0.018 * cos(p.x * 5.2 + 0.8) + 0.01 * fbm(vec2(p.x * 4.5, 2.0));
+  if (uv.y < farRidge) {
+    float fEdge = smoothstep(farRidge, farRidge - 0.012, uv.y);
+    vec3 farCol = mix(vec3(0.16, 0.095, 0.068), vec3(0.065, 0.038, 0.032), clamp((farRidge - uv.y) * 5.5, 0.0, 1.0));
+    col = mix(col, farCol, fEdge * 0.86);
   }
 
-  float vig = 1.0 - dot((uv - 0.5) * vec2(0.85, 0.92), (uv - 0.5) * vec2(0.85, 0.92)) * 0.72;
-  col = acesToneMap(col * vig * 1.12);
+  // Grounded limestone Acropolis hill silhouette with warm golden crest rim
+  float hillH = 0.245 + 0.022 * sin(p.x * 3.1 + 1.15) + 0.011 * fbm(vec2(p.x * 6.5, 1.0));
+  if (uv.y < hillH) {
+    float edge = smoothstep(hillH, hillH - 0.012, uv.y);
+    vec3 hillCol = mix(vec3(0.12, 0.065, 0.036), vec3(0.016, 0.010, 0.009), clamp((hillH - uv.y) * 5.2, 0.0, 1.0));
+    col = mix(col, hillCol, edge);
+    float crest = exp(-pow((hillH - uv.y) * 120.0, 2.0));
+    col += vec3(0.95, 0.68, 0.32) * crest * 0.26;
+  }
+
+  float vig = 1.0 - dot((uv - 0.5) * vec2(0.84, 0.90), (uv - 0.5) * vec2(0.84, 0.90)) * 0.72;
+  col = acesToneMap(col * vig * 1.14);
   gl_FragColor = vec4(col, 1.0);
 }
 `

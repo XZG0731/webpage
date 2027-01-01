@@ -6,6 +6,8 @@ import type {
   QqPlayMode,
   QqPlaylistDetail,
   QqPlaylistSummary,
+  QqQrCreateResult,
+  QqQrStatusResult,
   QqTrack,
 } from '@/types/qqMusic'
 
@@ -13,6 +15,7 @@ const STORAGE_COOKIE_KEY = 'guide_qqmusic_cookie'
 const STORAGE_VOLUME_KEY = 'guide_qqmusic_volume'
 const STORAGE_MODE_KEY = 'guide_qqmusic_mode'
 const STORAGE_PLAYLIST_KEY = 'guide_qqmusic_playlist'
+const STORAGE_PLAYBACK_KEY = 'guide_qqmusic_playback'
 const STORAGE_FAVORITES_KEY = 'guide_qqmusic_favorites'
 const STORAGE_CUSTOM_PLAYLISTS_KEY = 'guide_qqmusic_custom_playlists'
 const STORAGE_GUEST_ID_KEY = 'guide_qqmusic_guest_id'
@@ -70,6 +73,46 @@ function readFavorites(): QqTrack[] {
 function writeFavorites(tracks: QqTrack[]) {
   try {
     window.localStorage.setItem(STORAGE_FAVORITES_KEY, JSON.stringify(tracks))
+  } catch {
+    // Ignore storage quota or private-mode errors.
+  }
+}
+
+interface SavedPlaybackSnapshot {
+  track: QqTrack
+  currentTime: number
+  duration: number
+  updatedAt: number
+}
+
+function readPlaybackSnapshot(): SavedPlaybackSnapshot | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_PLAYBACK_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<SavedPlaybackSnapshot>
+    if (!parsed || !parsed.track || typeof parsed.track.mid !== 'string' || !parsed.track.mid) {
+      return null
+    }
+    const savedTime = Number(parsed.currentTime ?? 0)
+    const savedDuration = Number(parsed.duration ?? parsed.track.duration ?? 0)
+    return {
+      track: parsed.track,
+      currentTime: Number.isFinite(savedTime) && savedTime >= 0 ? savedTime : 0,
+      duration: Number.isFinite(savedDuration) && savedDuration >= 0 ? savedDuration : 0,
+      updatedAt: Number(parsed.updatedAt ?? 0) || 0,
+    }
+  } catch {
+    return null
+  }
+}
+
+function writePlaybackSnapshot(snapshot: SavedPlaybackSnapshot | null) {
+  try {
+    if (!snapshot) {
+      window.localStorage.removeItem(STORAGE_PLAYBACK_KEY)
+      return
+    }
+    window.localStorage.setItem(STORAGE_PLAYBACK_KEY, JSON.stringify(snapshot))
   } catch {
     // Ignore storage quota or private-mode errors.
   }
@@ -151,13 +194,38 @@ function createQqMusicStore() {
   const favoriteNotice = ref<string | null>(null)
   let noticeTimer: number | undefined
 
-  const queue = ref<QqTrack[]>([])
-  const currentIndex = ref(-1)
+  const initialSnapshot = readPlaybackSnapshot()
+  const queue = ref<QqTrack[]>(initialSnapshot ? [initialSnapshot.track] : [])
+  const currentIndex = ref(initialSnapshot ? 0 : -1)
   const isPlaying = ref(false)
   const loadingTrack = ref(false)
   const playbackError = ref<string | null>(null)
-  const currentTime = ref(0)
-  const duration = ref(0)
+  const currentTime = ref(initialSnapshot ? initialSnapshot.currentTime : 0)
+  const duration = ref(initialSnapshot ? initialSnapshot.duration || initialSnapshot.track.duration : 0)
+  let pendingSeekTime: number | null = null
+  let lastPlaybackSaveAt = 0
+
+  function persistPlaybackNow(force = false) {
+    const track = currentTrack.value
+    if (!track) return
+    const now = Date.now()
+    if (!force && now - lastPlaybackSaveAt < 1500) return
+    lastPlaybackSaveAt = now
+    const timeVal = audio && audio.src ? audio.currentTime : currentTime.value
+    const durVal = duration.value || track.duration || 0
+    writePlaybackSnapshot({
+      track,
+      currentTime: Number.isFinite(timeVal) && timeVal >= 0 ? timeVal : 0,
+      duration: Number.isFinite(durVal) && durVal >= 0 ? durVal : 0,
+      updatedAt: now,
+    })
+  }
+
+  if (typeof window !== 'undefined') {
+    const flushPlayback = () => persistPlaybackNow(true)
+    window.addEventListener('pagehide', flushPlayback)
+    window.addEventListener('beforeunload', flushPlayback)
+  }
 
   const initialVolume = Number(readStorage(STORAGE_VOLUME_KEY))
   const volume = ref(
@@ -566,18 +634,34 @@ function createQqMusicStore() {
     audio.volume = isMuted.value ? 0 : volume.value
 
     audio.addEventListener('timeupdate', () => {
-      if (audio) currentTime.value = audio.currentTime
+      if (!audio) return
+      if (pendingSeekTime === null) {
+        currentTime.value = audio.currentTime
+        persistPlaybackNow(false)
+      }
     })
     audio.addEventListener('loadedmetadata', () => {
-      if (audio && Number.isFinite(audio.duration)) {
+      if (!audio) return
+      if (Number.isFinite(audio.duration)) {
         duration.value = audio.duration
+      }
+      if (pendingSeekTime !== null) {
+        const target = Math.min(
+          Math.max(0, pendingSeekTime),
+          Number.isFinite(audio.duration) && audio.duration > 1 ? audio.duration - 0.5 : pendingSeekTime,
+        )
+        pendingSeekTime = null
+        audio.currentTime = target
+        currentTime.value = target
       }
     })
     audio.addEventListener('play', () => {
       isPlaying.value = true
+      persistPlaybackNow(true)
     })
     audio.addEventListener('pause', () => {
       isPlaying.value = false
+      persistPlaybackNow(true)
     })
     audio.addEventListener('ended', () => {
       if (playMode.value === 'loop' && audio) {
@@ -624,7 +708,7 @@ function createQqMusicStore() {
     }
   }
 
-  async function saveCookie(rawCookie: string) {
+  async function saveCookie(rawCookie: string, syncServer = true) {
     const cleaned = rawCookie
       .replace(/[\r\n]+/g, ' ')
       .trim()
@@ -632,18 +716,74 @@ function createQqMusicStore() {
     savedCookie.value = cleaned
     writeStorage(STORAGE_COOKIE_KEY, cleaned)
     playbackError.value = null
+    if (syncServer && cleaned) {
+      try {
+        await fetch('/api/qqmusic/cookie/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cookie: cleaned }),
+        })
+      } catch {
+        // Ignore if server persistence is unavailable; local cookie still works.
+      }
+    }
     await refreshAccount()
     await hydrateLibraryFromDatabase(false)
   }
 
-  async function clearCookie() {
+  async function clearCookie(clearServer = false) {
     savedCookie.value = ''
     writeStorage(STORAGE_COOKIE_KEY, '')
     activePlaylist.value = null
     activePlaylistId.value = ''
     writeStorage(STORAGE_PLAYLIST_KEY, '')
+    if (clearServer) {
+      try {
+        await fetch('/api/qqmusic/cookie/clear', { method: 'POST' })
+      } catch {
+        // Ignore server clear errors
+      }
+    }
     await refreshAccount()
     await hydrateLibraryFromDatabase(false)
+  }
+
+  async function createQrLogin(): Promise<QqQrCreateResult> {
+    const response = await fetch('/api/qqmusic/qr/create', { cache: 'no-store' })
+    const data = (await response.json().catch(() => ({}))) as Partial<QqQrCreateResult> & { error?: string }
+    if (!response.ok || !data.sessionId || !data.qrImage) {
+      throw new Error(data.error || `获取二维码失败 (HTTP ${response.status})`)
+    }
+    return {
+      sessionId: data.sessionId,
+      qrImage: data.qrImage,
+      expiresInSec: data.expiresInSec ?? 300,
+    }
+  }
+
+  async function pollQrLogin(sessionId: string, saveToServer = true): Promise<QqQrStatusResult> {
+    const params = new URLSearchParams({
+      sessionId,
+      saveToServer: saveToServer ? '1' : '0',
+    })
+    const response = await fetch(`/api/qqmusic/qr/status?${params.toString()}`, { cache: 'no-store' })
+    const data = (await response.json().catch(() => ({}))) as Partial<QqQrStatusResult> & { error?: string }
+    if (!response.ok) {
+      return { state: 'error', message: data.error || `轮询失败 (HTTP ${response.status})` }
+    }
+    const result: QqQrStatusResult = {
+      state: data.state ?? 'error',
+      message: data.message ?? '未知状态',
+      cookie: data.cookie,
+      uin: data.uin,
+      nickname: data.nickname,
+      savedToServer: data.savedToServer,
+    }
+    if (result.state === 'success' && result.cookie) {
+      // Server already persisted when saveToServer=true; store locally & refresh playlists
+      await saveCookie(result.cookie, false)
+    }
+    return result
   }
 
   async function selectPlaylist(playlistId: string) {
@@ -688,10 +828,22 @@ function createQqMusicStore() {
         dailyRecommendCount.value = detail.songs.length
       }
       activePlaylist.value = detail
-      if (queue.value.length === 0 && detail.songs.length > 0) {
-        queue.value = [...detail.songs]
-        currentIndex.value = 0
-        duration.value = detail.songs[0]!.duration
+      if (detail.songs.length > 0) {
+        if (queue.value.length === 0) {
+          queue.value = [...detail.songs]
+          currentIndex.value = 0
+          duration.value = detail.songs[0]!.duration
+        } else if (queue.value.length === 1 && currentTrack.value) {
+          const restoredMid = currentTrack.value.mid
+          const foundIdx = detail.songs.findIndex((s) => s.mid === restoredMid)
+          if (foundIdx >= 0) {
+            queue.value = [...detail.songs]
+            currentIndex.value = foundIdx
+          } else {
+            queue.value = [currentTrack.value, ...detail.songs]
+            currentIndex.value = 0
+          }
+        }
       }
     } catch (error) {
       playlistError.value = error instanceof Error ? error.message : '歌单加载失败'
@@ -736,7 +888,7 @@ function createQqMusicStore() {
     }
   }
 
-  async function playTrack(track: QqTrack, nextQueue?: QqTrack[]) {
+  async function playTrack(track: QqTrack, nextQueue?: QqTrack[], startAt = 0) {
     if (nextQueue && nextQueue.length > 0) {
       queue.value = [...nextQueue]
     } else if (!queue.value.some((item) => item.mid === track.mid)) {
@@ -749,8 +901,11 @@ function createQqMusicStore() {
     const run = ++playGeneration
     loadingTrack.value = true
     playbackError.value = null
-    currentTime.value = 0
+    const resumeTime = Number.isFinite(startAt) && startAt > 0 ? startAt : 0
+    currentTime.value = resumeTime
     duration.value = track.duration
+    pendingSeekTime = resumeTime > 0 ? resumeTime : null
+    persistPlaybackNow(true)
 
     void loadLyrics(track.mid, run)
 
@@ -763,14 +918,28 @@ function createQqMusicStore() {
       if (!res.url) {
         loadingTrack.value = false
         isPlaying.value = false
+        pendingSeekTime = null
         playbackError.value = res.message ?? '无法播放该歌曲'
         return
       }
 
       const player = ensureAudio()
       player.src = res.url
-      player.currentTime = 0
+      if (resumeTime > 0) {
+        pendingSeekTime = resumeTime
+      } else {
+        player.currentTime = 0
+      }
       await player.play()
+      if (pendingSeekTime !== null && player.readyState >= 1) {
+        const target = Math.min(
+          Math.max(0, pendingSeekTime),
+          Number.isFinite(player.duration) && player.duration > 1 ? player.duration - 0.5 : pendingSeekTime,
+        )
+        pendingSeekTime = null
+        player.currentTime = target
+        currentTime.value = target
+      }
       if (run === playGeneration) {
         loadingTrack.value = false
       }
@@ -778,6 +947,7 @@ function createQqMusicStore() {
       if (run !== playGeneration) return
       loadingTrack.value = false
       isPlaying.value = false
+      pendingSeekTime = null
       playbackError.value =
         error instanceof Error ? error.message : '播放失败，请检查 Cookie 状态'
     }
@@ -794,7 +964,7 @@ function createQqMusicStore() {
 
     const player = ensureAudio()
     if (!player.src) {
-      await playTrack(currentTrack.value)
+      await playTrack(currentTrack.value, undefined, currentTime.value)
       return
     }
 
@@ -803,7 +973,7 @@ function createQqMusicStore() {
       try {
         await player.play()
       } catch {
-        await playTrack(currentTrack.value)
+        await playTrack(currentTrack.value, undefined, currentTime.value)
       }
     } else {
       player.pause()
@@ -843,11 +1013,16 @@ function createQqMusicStore() {
 
   function seekToPercent(percent: number) {
     const total = duration.value || currentTrack.value?.duration || 0
-    if (!audio || total <= 0) return
+    if (total <= 0) return
     const clamped = Math.min(100, Math.max(0, percent))
     const nextTime = (clamped / 100) * total
-    audio.currentTime = nextTime
     currentTime.value = nextTime
+    persistPlaybackNow(true)
+    if (audio && audio.src) {
+      audio.currentTime = nextTime
+    } else if (currentTrack.value) {
+      void playTrack(currentTrack.value, undefined, nextTime)
+    }
   }
 
   function setVolume(next: number) {
@@ -873,6 +1048,9 @@ function createQqMusicStore() {
   function ensureInitialized() {
     if (initialized) return
     initialized = true
+    if (initialSnapshot) {
+      void loadLyrics(initialSnapshot.track.mid, playGeneration)
+    }
     void hydrateLibraryFromDatabase()
     void refreshAccount()
   }
@@ -926,6 +1104,8 @@ function createQqMusicStore() {
     refreshAccount,
     saveCookie,
     clearCookie,
+    createQrLogin,
+    pollQrLogin,
     selectPlaylist,
     runSearch,
     playTrack,

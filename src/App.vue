@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import { useDevice } from '@/composables/useDevice'
+import { useQqMusic } from '@/composables/useQqMusic'
 import { useQualityTier } from '@/composables/useQualityTier'
 import { galleryItems, type GalleryItem } from '@/data/gallery'
+import { applyTabMeta } from '@/utils/tabMeta'
 
 const loadHistoryHome = () => import('@/views/HistoryHome.vue')
 const loadNavigationHome = () => import('@/views/NavigationHome.vue')
@@ -49,6 +51,7 @@ function preloadDestination(destination?: string) {
 
 const { isMobile } = useDevice()
 const { mode: qualityMode, effectiveTier, setMode: setQualityMode } = useQualityTier()
+const qqMusic = useQqMusic()
 
 const qualityMenuOpen = ref(false)
 const qualityDropdownRef = ref<HTMLElement | null>(null)
@@ -463,6 +466,14 @@ function returnToGuide() {
   window.location.hash = '#/guide'
   currentView.value = 'guide'
 }
+
+watchEffect(() => {
+  applyTabMeta({
+    view: currentView.value,
+    solarPlanetId: solarPlanetId.value,
+    playingTrackName: qqMusic.isPlaying.value ? qqMusic.currentTrack.value?.name ?? null : null,
+  })
+})
 
 onMounted(() => {
   window.addEventListener('hashchange', syncViewFromHash)

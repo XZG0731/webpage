@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import { Readable } from 'node:stream'
@@ -7,6 +8,8 @@ import type {
   QqAccountStatus,
   QqPlaylistDetail,
   QqPlaylistSummary,
+  QqQrCreateResult,
+  QqQrStatusResult,
   QqTrack,
 } from '../src/types/qqMusic.ts'
 import {
@@ -32,11 +35,62 @@ const ALLOWED_AUDIO_HOSTS = [
   '.gtimg.cn',
 ]
 
+const SAVED_COOKIE_FILE = path.resolve(process.cwd(), 'server/data/qqmusic-cookie.json')
+
 interface CookieContext {
   raw: string
-  source: 'header' | 'env' | 'none'
+  source: 'header' | 'saved' | 'env' | 'none'
   uin: string
   gtk: number
+}
+
+function readPersistedCookie(): string {
+  try {
+    if (!existsSync(SAVED_COOKIE_FILE)) return ''
+    const parsed = JSON.parse(readFileSync(SAVED_COOKIE_FILE, 'utf8')) as { cookie?: unknown }
+    return typeof parsed.cookie === 'string' ? parsed.cookie.trim() : ''
+  } catch {
+    return ''
+  }
+}
+
+function writePersistedCookie(cookie: string, uin?: string, nickname?: string): boolean {
+  try {
+    const trimmed = cookie.trim()
+    if (!trimmed) {
+      clearPersistedCookie()
+      return true
+    }
+    mkdirSync(path.dirname(SAVED_COOKIE_FILE), { recursive: true })
+    writeFileSync(
+      SAVED_COOKIE_FILE,
+      JSON.stringify(
+        {
+          cookie: trimmed,
+          uin: uin || '',
+          nickname: nickname || '',
+          updatedAt: new Date().toISOString(),
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    )
+    return true
+  } catch (err) {
+    console.error('[qqmusic] failed to write persisted cookie:', err)
+    return false
+  }
+}
+
+function clearPersistedCookie(): boolean {
+  try {
+    if (existsSync(SAVED_COOKIE_FILE)) unlinkSync(SAVED_COOKIE_FILE)
+    return true
+  } catch (err) {
+    console.error('[qqmusic] failed to remove persisted cookie:', err)
+    return false
+  }
 }
 
 function parseCookieMap(rawCookie: string) {
@@ -72,14 +126,17 @@ function resolveCookieContext(req: IncomingMessage): CookieContext {
   const headerCookie = Array.isArray(headerRaw)
     ? headerRaw.join('; ').trim()
     : (headerRaw ?? '').trim()
+  const savedCookie = readPersistedCookie()
   const envCookie = (process.env.QQ_MUSIC_COOKIE ?? '').trim()
 
-  const raw = headerCookie || envCookie
+  const raw = headerCookie || savedCookie || envCookie
   const source: CookieContext['source'] = headerCookie
     ? 'header'
-    : envCookie
-      ? 'env'
-      : 'none'
+    : savedCookie
+      ? 'saved'
+      : envCookie
+        ? 'env'
+        : 'none'
 
   if (!raw) {
     return { raw: '', source: 'none', uin: '', gtk: 5381 }
@@ -802,6 +859,279 @@ async function syncFavoriteToQq(
   }
 }
 
+// ---------------------------------------------------------------------------
+// QQ Music Official QR Code Login (PtLogin -> OAuth2 Code -> QQConnectLogin)
+// ---------------------------------------------------------------------------
+interface QrLoginSession {
+  qrsig: string
+  createdAt: number
+}
+
+const QR_SESSION_TTL_MS = 5 * 60 * 1000
+const qrSessions = new Map<string, QrLoginSession>()
+
+function pruneQrSessions() {
+  const now = Date.now()
+  for (const [id, session] of qrSessions.entries()) {
+    if (now - session.createdAt > QR_SESSION_TTL_MS) qrSessions.delete(id)
+  }
+}
+
+function computePtqrToken(qrsig: string): number {
+  let e = 0
+  for (let i = 0; i < qrsig.length; i += 1) {
+    e += (e << 5) + qrsig.charCodeAt(i)
+  }
+  return e & 0x7fffffff
+}
+
+function extractSetCookies(headers: Headers): Map<string, string> {
+  const map = new Map<string, string>()
+  const rawList: string[] =
+    typeof headers.getSetCookie === 'function'
+      ? headers.getSetCookie()
+      : (headers.get('set-cookie') ?? '').split(/,(?=\s*[a-zA-Z0-9_-]+=)/)
+  for (const item of rawList) {
+    const first = item.split(';')[0]?.trim() ?? ''
+    const eq = first.indexOf('=')
+    if (eq <= 0) continue
+    const k = first.slice(0, eq).trim()
+    const v = first.slice(eq + 1).trim()
+    if (k && v) map.set(k, v)
+  }
+  return map
+}
+
+function serializeCookieMap(map: Map<string, string>): string {
+  return [...map.entries()]
+    .filter(([, v]) => Boolean(v))
+    .map(([k, v]) => `${k}=${v}`)
+    .join('; ')
+}
+
+function mergeCookieMaps(...maps: Map<string, string>[]): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const m of maps) {
+    for (const [k, v] of m.entries()) {
+      if (v) out.set(k, v)
+    }
+  }
+  return out
+}
+
+async function createQrLoginSession(): Promise<QqQrCreateResult> {
+  pruneQrSessions()
+  const qrUrl =
+    `https://ssl.ptlogin2.qq.com/ptqrshow?appid=716027609&e=2&l=M&s=3&d=72&v=4` +
+    `&t=${Math.random()}&daid=383&pt_3rd_aid=100497308`
+  const response = await fetch(qrUrl, {
+    headers: {
+      'User-Agent': QQ_USER_AGENT,
+      Referer: 'https://xui.ptlogin2.qq.com/',
+    },
+    signal: AbortSignal.timeout(12_000),
+  })
+  if (!response.ok) throw new Error(`获取 QQ 登录二维码失败 (HTTP ${response.status})`)
+
+  const cookies = extractSetCookies(response.headers)
+  const qrsig = cookies.get('qrsig')
+  if (!qrsig) throw new Error('未能从腾讯登录接口获取到 qrsig，请稍后重试')
+
+  const buffer = Buffer.from(await response.arrayBuffer())
+  const sessionId = randomBytes(16).toString('hex')
+  qrSessions.set(sessionId, { qrsig, createdAt: Date.now() })
+
+  return {
+    sessionId,
+    qrImage: `data:image/png;base64,${buffer.toString('base64')}`,
+    expiresInSec: Math.round(QR_SESSION_TTL_MS / 1000),
+  }
+}
+
+async function exchangeQqMusicCookie(
+  redirectUrl: string,
+  ptCookies: Map<string, string>,
+): Promise<{ cookie: string; uin: string }> {
+  // Step 1: Follow ptlogin check_sig redirect manually to collect graph.qq.com p_skey & p_uin
+  const checkRes = await fetch(redirectUrl, {
+    redirect: 'manual',
+    headers: {
+      'User-Agent': QQ_USER_AGENT,
+      Referer: 'https://xui.ptlogin2.qq.com/',
+      Cookie: serializeCookieMap(ptCookies),
+    },
+    signal: AbortSignal.timeout(12_000),
+  })
+  const checkCookies = mergeCookieMaps(ptCookies, extractSetCookies(checkRes.headers))
+  const pSkey = checkCookies.get('p_skey') || checkCookies.get('skey') || ''
+  if (!pSkey) {
+    throw new Error('扫码已确认，但未获取到 QQ 授权密钥（p_skey），请重试')
+  }
+
+  // Step 2: Authorize QQ Music OAuth2 app (client_id=100497308) to obtain OAuth code
+  const gtk = computeGtk(pSkey)
+  const redirectUri = 'https://y.qq.com/portal/wx_redirect.html?login_type=1&surl=https://y.qq.com/'
+  const form = new URLSearchParams({
+    response_type: 'code',
+    client_id: '100497308',
+    redirect_uri: redirectUri,
+    scope: 'get_user_info',
+    state: 'state',
+    switch: '',
+    from_ptlogin: '1',
+    src: '1',
+    update_auth: '1',
+    openapi: '1010_1030',
+    g_tk: String(gtk),
+    auth_time: String(Date.now()),
+    ui: randomUUID(),
+  })
+  const authRes = await fetch('https://graph.qq.com/oauth2.0/authorize', {
+    method: 'POST',
+    redirect: 'manual',
+    headers: {
+      'User-Agent': QQ_USER_AGENT,
+      Referer: 'https://graph.qq.com/oauth2.0/show?which=Login&display=pc&response_type=code&client_id=100497308',
+      Origin: 'https://graph.qq.com',
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Cookie: serializeCookieMap(checkCookies),
+    },
+    body: form.toString(),
+    signal: AbortSignal.timeout(12_000),
+  })
+  const location = authRes.headers.get('location') ?? ''
+  const codeMatch = location.match(/[?&]code=([^&]+)/)
+  const code = codeMatch ? decodeURIComponent(codeMatch[1]!) : ''
+  if (!code) {
+    throw new Error('QQ 音乐 OAuth 授权失败，未返回 code，请重新扫码')
+  }
+
+  // Step 3: Exchange OAuth code at u.y.qq.com for official musicid & musickey (qm_keyst / qqmusic_key)
+  const loginPayload = {
+    comm: { g_tk: 5381, platform: 'yqq', ct: 24, cv: 0 },
+    req: {
+      module: 'QQConnectLogin.LoginServer',
+      method: 'QQLogin',
+      param: { code },
+    },
+  }
+  const loginRes = await fetch('https://u.y.qq.com/cgi-bin/musicu.fcg', {
+    method: 'POST',
+    headers: {
+      'User-Agent': QQ_USER_AGENT,
+      Referer: 'https://y.qq.com/',
+      Origin: 'https://y.qq.com',
+      'Content-Type': 'application/json',
+      Cookie: serializeCookieMap(checkCookies),
+    },
+    body: JSON.stringify(loginPayload),
+    signal: AbortSignal.timeout(12_000),
+  })
+
+  const finalCookies = mergeCookieMaps(checkCookies, extractSetCookies(loginRes.headers))
+  let musicid = ''
+  let musickey = ''
+  try {
+    const loginJson = (await loginRes.json()) as {
+      req?: { data?: { musicid?: string | number; musickey?: string; uin?: string | number; qm_keyst?: string } }
+    }
+    const d = loginJson.req?.data
+    if (d) {
+      musicid = String(d.musicid ?? d.uin ?? '').trim()
+      musickey = String(d.musickey ?? d.qm_keyst ?? '').trim()
+    }
+  } catch {
+    // Fall back to Set-Cookie fields if body parse fails
+  }
+
+  const uin =
+    normalizeUin(musicid) ||
+    normalizeUin(finalCookies.get('uin')) ||
+    normalizeUin(finalCookies.get('p_uin'))
+  if (uin) {
+    finalCookies.set('uin', uin)
+    if (!finalCookies.has('p_uin')) finalCookies.set('p_uin', `o${uin}`)
+  }
+  if (musickey) {
+    finalCookies.set('qm_keyst', musickey)
+    finalCookies.set('qqmusic_key', musickey)
+  }
+  finalCookies.set('tmeLoginType', '2')
+
+  const cookieStr = serializeCookieMap(finalCookies)
+  if (!uin || (!finalCookies.get('qm_keyst') && !finalCookies.get('qqmusic_key') && !finalCookies.get('p_skey'))) {
+    throw new Error('未能换取到有效的 QQ 音乐登录凭据，请重试')
+  }
+
+  return { cookie: cookieStr, uin }
+}
+
+async function pollQrLoginSession(
+  sessionId: string,
+  saveToServer: boolean,
+): Promise<QqQrStatusResult> {
+  pruneQrSessions()
+  const session = qrSessions.get(sessionId)
+  if (!session) {
+    return { state: 'expired', message: '二维码已过期，请点击刷新' }
+  }
+
+  const ptqrtoken = computePtqrToken(session.qrsig)
+  const pollUrl =
+    `https://ssl.ptlogin2.qq.com/ptqrlogin` +
+    `?u1=${encodeURIComponent('https://graph.qq.com/oauth2.0/login_jump')}` +
+    `&ptqrtoken=${ptqrtoken}&ptredirect=0&h=1&t=1&g=1&from_ui=1&ptlang=2052` +
+    `&action=0-0-${Date.now()}&js_ver=20102616&js_type=1&login_sig=&pt_uistyle=40` +
+    `&aid=716027609&daid=383&pt_3rd_aid=100497308&`
+
+  const response = await fetch(pollUrl, {
+    headers: {
+      'User-Agent': QQ_USER_AGENT,
+      Referer: 'https://xui.ptlogin2.qq.com/',
+      Cookie: `qrsig=${session.qrsig}`,
+    },
+    signal: AbortSignal.timeout(12_000),
+  })
+  const text = await response.text()
+  const match = text.match(/ptuiCB\(([^)]*)\)/)
+  if (!match) {
+    return { state: 'error', message: '扫码状态解析失败，请稍后重试' }
+  }
+  const fields = [...match[1]!.matchAll(/'([^']*)'/g)].map((m) => m[1] ?? '')
+  const code = fields[0] ?? ''
+  const redirectUrl = fields[2] ?? ''
+  const msg = fields[4] ?? ''
+  const nickname = fields[5] ?? ''
+
+  if (code === '66') {
+    return { state: 'waiting', message: '请使用手机 QQ 扫描二维码' }
+  }
+  if (code === '67') {
+    return { state: 'scanned', message: '已扫码，请在手机 QQ 上点击确认登录' }
+  }
+  if (code === '65') {
+    qrSessions.delete(sessionId)
+    return { state: 'expired', message: '二维码已过期，请点击刷新' }
+  }
+  if (code === '0' && redirectUrl) {
+    qrSessions.delete(sessionId)
+    const ptCookies = extractSetCookies(response.headers)
+    const { cookie, uin } = await exchangeQqMusicCookie(redirectUrl, ptCookies)
+    const savedToServer = saveToServer ? writePersistedCookie(cookie, uin, nickname) : false
+    return {
+      state: 'success',
+      message: savedToServer ? '登录成功，已自动保存到本地与服务端' : '登录成功，已自动保存到当前浏览器',
+      cookie,
+      uin,
+      nickname,
+      savedToServer,
+    }
+  }
+
+  qrSessions.delete(sessionId)
+  return { state: 'error', message: msg || '扫码登录已取消或失败，请刷新重试' }
+}
+
 export async function serveQqMusic(req: IncomingMessage, res: ServerResponse) {
   let requestUrl: URL
   try {
@@ -858,6 +1188,34 @@ export async function serveQqMusic(req: IncomingMessage, res: ServerResponse) {
       return
     }
 
+    if (subPath === '/cookie/save') {
+      if (req.method !== 'POST') {
+        res.setHeader('Allow', 'POST')
+        sendJson(res, 405, { error: 'Method not allowed' }, req.method)
+        return
+      }
+      const body = await readJsonBody(req)
+      const rawCookie = String(body.cookie ?? '').trim()
+      if (!rawCookie) {
+        sendJson(res, 400, { error: 'Cookie 不能为空' }, req.method)
+        return
+      }
+      const ok = writePersistedCookie(rawCookie)
+      sendJson(res, ok ? 200 : 500, { ok }, req.method)
+      return
+    }
+
+    if (subPath === '/cookie/clear') {
+      if (req.method !== 'POST') {
+        res.setHeader('Allow', 'POST')
+        sendJson(res, 405, { error: 'Method not allowed' }, req.method)
+        return
+      }
+      const ok = clearPersistedCookie()
+      sendJson(res, ok ? 200 : 500, { ok }, req.method)
+      return
+    }
+
     if (subPath === '/favorite') {
       if (req.method !== 'POST') {
         res.setHeader('Allow', 'POST')
@@ -902,6 +1260,24 @@ export async function serveQqMusic(req: IncomingMessage, res: ServerResponse) {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.setHeader('Allow', 'GET, HEAD')
       sendJson(res, 405, { error: 'Method not allowed' }, req.method)
+      return
+    }
+
+    if (subPath === '/qr/create') {
+      const result = await createQrLoginSession()
+      sendJson(res, 200, result, req.method)
+      return
+    }
+
+    if (subPath === '/qr/status') {
+      const sessionId = requestUrl.searchParams.get('sessionId') ?? ''
+      const saveToServer = requestUrl.searchParams.get('saveToServer') !== '0'
+      if (!sessionId) {
+        sendJson(res, 400, { state: 'error', message: '缺少 sessionId' }, req.method)
+        return
+      }
+      const result = await pollQrLoginSession(sessionId, saveToServer)
+      sendJson(res, 200, result, req.method)
       return
     }
 

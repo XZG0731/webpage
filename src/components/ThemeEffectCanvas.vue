@@ -1060,10 +1060,11 @@ function drawParthenonTemple(
   offsetX = 0,
 ) {
   const hillY = h * 0.74
-  const templeW = Math.min(w * 0.62, h * 0.72)
+  const templeW = Math.min(w * 0.64, h * 0.74)
   const tx = w * 0.5 - templeW * 0.5
+  const cx = w * 0.5
   const podiumY = hillY - h * 0.02
-  const colH = Math.min(h * 0.26, templeW * 0.42)
+  const colH = Math.min(h * 0.27, templeW * 0.43)
   const archY = podiumY - colH
 
   brazierCoords = []
@@ -1071,98 +1072,533 @@ function drawParthenonTemple(
   c.save()
   if (offsetX !== 0) c.translate(-offsetX, 0)
 
-  // Three-stepped marble crepidoma podium
-  for (let s = 0; s < 3; s++) {
-    const pad = s * 8
-    const sy = podiumY + s * 6
-    const sg = c.createLinearGradient(tx - pad, sy, tx + templeW + pad, sy)
-    sg.addColorStop(0, '#7c5534')
-    sg.addColorStop(0.5, '#b8834d')
-    sg.addColorStop(1, '#3b2414')
-    c.fillStyle = sg
-    c.fillRect(tx - pad, sy, templeW + pad * 2, 6.5)
-    c.fillStyle = 'rgba(255, 222, 155, 0.35)'
-    c.fillRect(tx - pad, sy, templeW + pad * 2, 1.2)
+  // Soft warm sanctuary aura rising behind the ancient marble ruins
+  c.save()
+  c.globalCompositeOperation = 'lighter'
+  const templeAura = c.createRadialGradient(cx, archY + colH * 0.35, templeW * 0.05, cx, archY + colH * 0.35, templeW * 0.72)
+  templeAura.addColorStop(0, 'rgba(248, 194, 112, 0.22)')
+  templeAura.addColorStop(0.55, 'rgba(196, 118, 54, 0.08)')
+  templeAura.addColorStop(1, 'rgba(0, 0, 0, 0)')
+  c.fillStyle = templeAura
+  c.fillRect(tx - templeW * 0.3, archY - colH * 0.6, templeW * 1.6, colH * 1.9)
+  c.restore()
+
+  // -------------------------------------------------------------------------
+  // 1. Ancient Acropolis limestone retaining wall beneath the temple terrace
+  // -------------------------------------------------------------------------
+  const wallY = podiumY + 19.5
+  const wallGrad = c.createLinearGradient(cx, wallY, cx, wallY + 46)
+  wallGrad.addColorStop(0, '#3a2417')
+  wallGrad.addColorStop(0.5, '#21130c')
+  wallGrad.addColorStop(1, '#0d0705')
+  c.fillStyle = wallGrad
+  c.fillRect(tx - 58, wallY, templeW + 116, 48)
+  // Cyclopean ashlar stone courses on the Acropolis terrace wall
+  c.strokeStyle = 'rgba(14, 7, 4, 0.42)'
+  c.lineWidth = 0.85
+  for (let row = 0; row < 4; row++) {
+    const ry = wallY + row * 10.5
+    c.beginPath()
+    c.moveTo(tx - 56, ry)
+    c.lineTo(tx + templeW + 56, ry)
+    for (let k = 0; k < 14; k++) {
+      const rx = tx - 48 + (k + (row % 2) * 0.5) * ((templeW + 96) / 14)
+      c.moveTo(rx, ry)
+      c.lineTo(rx, ry + 10.5)
+    }
+    c.stroke()
   }
 
-  // Deep recessed sanctuary cella interior
-  c.fillStyle = '#180d07'
-  c.fillRect(tx + templeW * 0.08, archY, templeW * 0.84, colH)
+  // -------------------------------------------------------------------------
+  // 2. Deep recessed sanctuary cella with ruined inner wall & sacred warm glow
+  // -------------------------------------------------------------------------
+  const cellaGrad = c.createLinearGradient(cx, archY, cx, podiumY)
+  cellaGrad.addColorStop(0, '#0c0604')
+  cellaGrad.addColorStop(0.62, '#1b0f09')
+  cellaGrad.addColorStop(1, '#2c170b')
+  c.fillStyle = cellaGrad
+  c.beginPath()
+  c.moveTo(tx + templeW * 0.07, archY + 2)
+  c.lineTo(tx + templeW * 0.72, archY + 2)
+  // Weathered broken inner cella wall slope on the right
+  c.lineTo(tx + templeW * 0.76, archY + colH * 0.22)
+  c.lineTo(tx + templeW * 0.81, archY + colH * 0.34)
+  c.lineTo(tx + templeW * 0.85, archY + colH * 0.56)
+  c.lineTo(tx + templeW * 0.85, podiumY)
+  c.lineTo(tx + templeW * 0.07, podiumY)
+  c.closePath()
+  c.fill()
 
-  // Six fluted Doric marble columns + twin sacred braziers
-  const colCount = 6
-  const colW = Math.max(9, templeW * 0.072)
+  // Sacred golden inner shrine glow radiating from the central sanctuary doorway
+  const shrineW = templeW * 0.16
+  const shrineH = colH * 0.62
+  const shrineGlow = c.createRadialGradient(cx, podiumY - shrineH * 0.45, 2, cx, podiumY - shrineH * 0.45, templeW * 0.35)
+  shrineGlow.addColorStop(0, 'rgba(255, 206, 118, 0.32)')
+  shrineGlow.addColorStop(0.45, 'rgba(214, 124, 48, 0.10)')
+  shrineGlow.addColorStop(1, 'rgba(0, 0, 0, 0)')
+  c.fillStyle = shrineGlow
+  c.fillRect(tx + templeW * 0.07, archY, templeW * 0.78, colH)
+
+  // Distant recessed inner cella columns (partially weathered)
+  c.fillStyle = 'rgba(66, 39, 22, 0.42)'
+  for (let i = 0; i < 4; i++) {
+    const u = (i + 0.5) / 4
+    const ix = tx + templeW * 0.16 + u * templeW * 0.62
+    const topDrop = i === 3 ? colH * 0.32 : 8
+    c.fillRect(ix - 3, archY + topDrop, 6, colH - topDrop)
+  }
+  // Weathered central sanctuary portal frame
+  c.strokeStyle = 'rgba(232, 182, 108, 0.28)'
+  c.lineWidth = 1.15
+  c.strokeRect(cx - shrineW * 0.5, podiumY - shrineH, shrineW, shrineH)
+
+  // -------------------------------------------------------------------------
+  // 3. Three-stepped weathered Pentelic marble crepidoma podium with chipped blocks
+  // -------------------------------------------------------------------------
+  for (let s = 0; s < 3; s++) {
+    const pad = s * 10
+    const sy = podiumY + s * 6.5
+    const stepW = templeW + pad * 2
+    const sg = c.createLinearGradient(tx - pad, sy, tx + templeW + pad, sy)
+    sg.addColorStop(0, '#4f3421')
+    sg.addColorStop(0.28, '#956a42')
+    sg.addColorStop(0.5, '#c2945e')
+    sg.addColorStop(0.75, '#784f2f')
+    sg.addColorStop(1, '#2b1a10')
+    c.fillStyle = sg
+    c.fillRect(tx - pad, sy, stepW, 7)
+    // Aged top bevel + under-step shadow
+    c.fillStyle = 'rgba(248, 220, 166, 0.40)'
+    c.fillRect(tx - pad, sy, stepW, 1.2)
+    c.fillStyle = 'rgba(16, 8, 4, 0.48)'
+    c.fillRect(tx - pad, sy + 5.7, stepW, 1.3)
+    // Ashlar stone block joints + subtle worn chips
+    c.strokeStyle = 'rgba(22, 11, 5, 0.32)'
+    c.lineWidth = 0.75
+    const blocks = 10 + s * 2
+    c.beginPath()
+    for (let b = 1; b < blocks; b++) {
+      const bx = tx - pad + (b / blocks) * stepW
+      c.moveTo(bx, sy + 0.8)
+      c.lineTo(bx, sy + 6.4)
+    }
+    c.stroke()
+    // Subtle dark weathered erosion chips on step edges
+    c.fillStyle = 'rgba(18, 9, 5, 0.55)'
+    c.fillRect(tx - pad + stepW * (0.21 + s * 0.08), sy, 5.5, 2.2)
+    c.fillRect(tx - pad + stepW * (0.77 - s * 0.06), sy, 7.0, 2.5)
+  }
+
+  // -------------------------------------------------------------------------
+  // 4. Eight aged & fluted Doric marble columns (7 standing + 1 historic fractured column)
+  // -------------------------------------------------------------------------
+  const colCount = 8
+  const colW = Math.max(8.5, templeW * 0.056)
   for (let i = 0; i < colCount; i++) {
     const u = i / (colCount - 1)
-    const cxCol = tx + templeW * 0.06 + u * (templeW * 0.88 - colW)
-    const cg = c.createLinearGradient(cxCol, archY, cxCol + colW, archY)
-    cg.addColorStop(0, '#f3ca86')
-    cg.addColorStop(0.28, '#c58f54')
-    cg.addColorStop(0.68, '#6a4427')
-    cg.addColorStop(1, '#2c190d')
-    c.fillStyle = cg
-    c.fillRect(cxCol, archY + 6, colW, colH - 6)
+    const cxCol = tx + templeW * 0.045 + u * (templeW * 0.91 - colW)
+    const colCenter = cxCol + colW * 0.5
+    const topW = colW * 0.84
+    const botW = colW * 1.04
+    const isBroken = i === 7 // iconic weathered broken outer column
 
-    c.fillStyle = 'rgba(30, 14, 6, 0.25)'
-    c.fillRect(cxCol + colW * 0.34, archY + 8, 1, colH - 10)
-    c.fillRect(cxCol + colW * 0.64, archY + 8, 1, colH - 10)
+    const brokenTopY = podiumY - colH * 0.56
+    const topY = isBroken ? brokenTopY : archY + 9
+    const frac = isBroken ? 0.56 : 1
+    const curTopW = botW - (botW - topW) * frac
 
-    c.fillStyle = '#d6a468'
-    c.fillRect(cxCol - 2.5, archY + 2, colW + 5, 5)
-    c.fillStyle = '#8b5e36'
-    c.fillRect(cxCol - 2, podiumY - 4, colW + 4, 4)
-
-    if (i === 1 || i === 4) {
-      const bx = cxCol + colW * 0.5 + (i === 1 ? templeW * 0.08 : -templeW * 0.08)
-      const by = podiumY - 14
-      c.fillStyle = '#3b2212'
-      c.fillRect(bx - 2, by + 4, 4, 10)
+    // Tapered shaft path (jagged fractured crown if broken)
+    const shaftPath = () => {
       c.beginPath()
-      c.arc(bx, by + 3, 6, 0, Math.PI)
+      if (isBroken) {
+        c.moveTo(colCenter - curTopW * 0.5, topY + 4)
+        c.lineTo(colCenter - curTopW * 0.16, topY - 2.5)
+        c.lineTo(colCenter + curTopW * 0.18, topY + 2.2)
+        c.lineTo(colCenter + curTopW * 0.5, topY - 1.5)
+      } else {
+        c.moveTo(colCenter - topW * 0.5, topY)
+        c.lineTo(colCenter + topW * 0.5, topY)
+      }
+      c.lineTo(colCenter + botW * 0.5, podiumY - 3)
+      c.lineTo(colCenter - botW * 0.5, podiumY - 3)
+      c.closePath()
+    }
+
+    // Aged Pentelic marble patina gradient (warm antique ochre-ivory to deep bronze shadow)
+    const litFromRight = colCenter < cx
+    const cg = c.createLinearGradient(
+      litFromRight ? cxCol + colW : cxCol,
+      archY,
+      litFromRight ? cxCol : cxCol + colW,
+      archY,
+    )
+    cg.addColorStop(0, '#f0d198')
+    cg.addColorStop(0.24, '#c7975e')
+    cg.addColorStop(0.62, '#6f4a2e')
+    cg.addColorStop(1, '#24140b')
+    shaftPath()
+    c.fillStyle = cg
+    c.fill()
+
+    // Doric flutes, stacked stone drum seams, weathering patina stains & micro-cracks
+    c.save()
+    shaftPath()
+    c.clip()
+    for (const f of [-0.30, -0.10, 0.10, 0.30]) {
+      const fxTop = colCenter + f * curTopW
+      const fxBot = colCenter + f * botW
+      c.strokeStyle = 'rgba(22, 10, 4, 0.32)'
+      c.lineWidth = Math.max(0.8, colW * 0.075)
+      c.beginPath()
+      c.moveTo(fxTop, topY)
+      c.lineTo(fxBot, podiumY - 4)
+      c.stroke()
+      c.strokeStyle = 'rgba(250, 224, 174, 0.14)'
+      c.lineWidth = 0.55
+      c.beginPath()
+      c.moveTo(fxTop + 1, topY)
+      c.lineTo(fxBot + 1, podiumY - 4)
+      c.stroke()
+    }
+
+    // Stacked marble drum seams (stronger & slightly weathered)
+    c.strokeStyle = 'rgba(20, 10, 5, 0.24)'
+    c.lineWidth = 0.7
+    for (let d = 1; d <= 5; d++) {
+      const dy = archY + 9 + (d / 6) * (colH - 12)
+      if (dy < topY) continue
+      c.beginPath()
+      c.moveTo(cxCol - 2, dy)
+      c.lineTo(cxCol + colW + 2, dy)
+      c.stroke()
+    }
+
+    // Organic age patina & rain-streaked discoloration bands
+    const stainGrad = c.createLinearGradient(0, topY, 0, podiumY)
+    stainGrad.addColorStop(0, 'rgba(24, 14, 10, 0.26)')
+    stainGrad.addColorStop(0.28, 'rgba(32, 18, 12, 0.04)')
+    stainGrad.addColorStop(0.76, 'rgba(28, 18, 12, 0.06)')
+    stainGrad.addColorStop(1, 'rgba(18, 11, 7, 0.34)')
+    c.fillStyle = stainGrad
+    c.fillRect(cxCol - 3, topY - 4, colW + 6, podiumY - topY + 6)
+
+    // Fine diagonal age fissures on select columns
+    if (i === 1 || i === 4 || i === 6) {
+      const crackY = archY + colH * (0.28 + (i % 3) * 0.18)
+      c.strokeStyle = 'rgba(18, 9, 4, 0.45)'
+      c.lineWidth = 0.75
+      c.beginPath()
+      c.moveTo(colCenter - colW * 0.32, crackY)
+      c.lineTo(colCenter - colW * 0.05, crackY + 6)
+      c.lineTo(colCenter + colW * 0.18, crackY + 14)
+      c.stroke()
+    }
+    c.restore()
+
+    if (isBroken) {
+      // Sunlit fracture highlight on top of broken column
+      c.strokeStyle = 'rgba(248, 214, 152, 0.55)'
+      c.lineWidth = 0.9
+      c.beginPath()
+      c.moveTo(colCenter - curTopW * 0.5, topY + 4)
+      c.lineTo(colCenter - curTopW * 0.16, topY - 2.5)
+      c.lineTo(colCenter + curTopW * 0.18, topY + 2.2)
+      c.lineTo(colCenter + curTopW * 0.5, topY - 1.5)
+      c.stroke()
+    } else {
+      // Sculpted Doric capital: flaring echinus & square abacus slab
+      c.fillStyle = '#ba8a52'
+      c.beginPath()
+      c.moveTo(colCenter - topW * 0.52, archY + 9.5)
+      c.lineTo(colCenter - colW * 0.64, archY + 5.2)
+      c.lineTo(colCenter + colW * 0.64, archY + 5.2)
+      c.lineTo(colCenter + topW * 0.52, archY + 9.5)
+      c.closePath()
       c.fill()
+      c.fillStyle = '#d9ae72'
+      c.fillRect(colCenter - colW * 0.68, archY + 1.5, colW * 1.36, 4.0)
+      c.fillStyle = 'rgba(255, 232, 184, 0.45)'
+      c.fillRect(colCenter - colW * 0.68, archY + 1.5, colW * 1.36, 0.95)
+    }
+
+    // Worn base ring
+    c.fillStyle = '#7c5331'
+    c.fillRect(colCenter - botW * 0.58, podiumY - 3.6, botW * 1.16, 3.6)
+
+    // Twin aged bronze tripod braziers flanking the sanctuary entrance
+    if (i === 2 || i === 5) {
+      const bx = colCenter + (i === 2 ? templeW * 0.052 : -templeW * 0.052)
+      const by = podiumY - 17
+      c.strokeStyle = '#472b18'
+      c.lineWidth = 1.5
+      c.beginPath()
+      c.moveTo(bx - 5.2, podiumY)
+      c.lineTo(bx - 2.2, by + 5)
+      c.moveTo(bx + 5.2, podiumY)
+      c.lineTo(bx + 2.2, by + 5)
+      c.moveTo(bx, podiumY)
+      c.lineTo(bx, by + 5)
+      c.stroke()
+      const bowlGrad = c.createLinearGradient(bx - 7, by, bx + 7, by + 6)
+      bowlGrad.addColorStop(0, '#b57b42')
+      bowlGrad.addColorStop(0.5, '#5b361d')
+      bowlGrad.addColorStop(1, '#26140a')
+      c.fillStyle = bowlGrad
+      c.beginPath()
+      c.arc(bx, by + 3.2, 6.8, 0, Math.PI)
+      c.closePath()
+      c.fill()
+      c.strokeStyle = 'rgba(248, 214, 146, 0.62)'
+      c.lineWidth = 0.9
+      c.beginPath()
+      c.moveTo(bx - 7.2, by + 3.2)
+      c.lineTo(bx + 7.2, by + 3.2)
+      c.stroke()
       brazierCoords.push({ x: bx, y: by })
     }
   }
 
-  // Entablature architrave & frieze
-  const entGrad = c.createLinearGradient(tx, archY - 14, tx, archY + 2)
-  entGrad.addColorStop(0, '#e3b270')
-  entGrad.addColorStop(0.55, '#8f5e34')
-  entGrad.addColorStop(1, '#3d2413')
-  c.fillStyle = entGrad
-  c.fillRect(tx - 6, archY - 12, templeW + 12, 14)
+  // -------------------------------------------------------------------------
+  // 5. Weathered Doric Entablature (partially ruined on right end above broken column)
+  // -------------------------------------------------------------------------
+  const entH = 19
+  const entTop = archY - entH + 2
+  const entRight = tx + templeW * 0.905 // breaks organically past column 7
 
-  // Classical triangular marble pediment with golden sunset rim
-  const pedPeak = archY - 12 - Math.min(48, templeW * 0.16)
-  c.beginPath()
-  c.moveTo(tx - 14, archY - 12)
-  c.lineTo(w * 0.5, pedPeak)
-  c.lineTo(tx + templeW + 14, archY - 12)
-  c.closePath()
-  const pedGrad = c.createLinearGradient(w * 0.5, pedPeak, w * 0.5, archY - 12)
-  pedGrad.addColorStop(0, '#c89254')
-  pedGrad.addColorStop(1, '#5a361d')
+  const entPath = () => {
+    c.beginPath()
+    c.moveTo(tx - 6, entTop)
+    c.lineTo(entRight - 6, entTop)
+    c.lineTo(entRight - 1, entTop + 5.5)
+    c.lineTo(entRight + 4, entTop + 10.5)
+    c.lineTo(entRight - 2, archY + 2)
+    c.lineTo(tx - 6, archY + 2)
+    c.closePath()
+  }
+  const archGrad = c.createLinearGradient(tx, entTop, tx, archY + 2)
+  archGrad.addColorStop(0, '#d9ad70')
+  archGrad.addColorStop(0.45, '#96683c')
+  archGrad.addColorStop(1, '#3a2212')
+  entPath()
+  c.fillStyle = archGrad
+  c.fill()
+
+  c.save()
+  entPath()
+  c.clip()
+  // Horizontal taenia molding
+  c.fillStyle = 'rgba(248, 222, 168, 0.42)'
+  c.fillRect(tx - 7, entTop + 9.5, templeW + 14, 1.4)
+  c.fillStyle = 'rgba(20, 10, 5, 0.46)'
+  c.fillRect(tx - 6, entTop + 10.9, templeW + 12, 1.2)
+
+  // Doric Triglyph & Metope frieze blocks (with natural weathering gaps)
+  const friezeCount = 14
+  const friezeSpan = templeW / friezeCount
+  for (let f = 0; f < friezeCount - 1; f++) {
+    const fx = tx + f * friezeSpan
+    c.fillStyle = '#5e3b21'
+    c.fillRect(fx - 2.6, entTop + 2.2, 5.2, 7.0)
+    c.fillStyle = 'rgba(248, 214, 152, 0.30)'
+    c.fillRect(fx - 1.6, entTop + 2.8, 0.8, 5.8)
+    c.fillRect(fx, entTop + 2.8, 0.8, 5.8)
+    c.fillRect(fx + 1.6, entTop + 2.8, 0.8, 5.8)
+  }
+  // Vertical weathered architrave stone joints
+  c.strokeStyle = 'rgba(22, 11, 5, 0.32)'
+  c.lineWidth = 0.75
+  for (let j = 1; j < 7; j++) {
+    const jx = tx + (j / 7) * (entRight - tx)
+    c.beginPath()
+    c.moveTo(jx, entTop + 10)
+    c.lineTo(jx, archY + 2)
+    c.stroke()
+  }
+  c.restore()
+
+  // Projecting geison cornice (broken before the ruined right corner)
+  c.fillStyle = '#e2ba7c'
+  c.fillRect(tx - 12, entTop - 3.2, entRight - tx + 8, 3.6)
+  c.fillStyle = 'rgba(26, 13, 6, 0.48)'
+  c.fillRect(tx - 10, entTop + 0.4, entRight - tx + 6, 1.6)
+
+  // -------------------------------------------------------------------------
+  // 6. Historic Ruined Classical Pediment (broken right raking slope & weathered tympanum)
+  // -------------------------------------------------------------------------
+  const pedBaseY = entTop - 3.0
+  const pedH = Math.min(54, templeW * 0.175)
+  const pedPeak = pedBaseY - pedH
+  const rightBreakX = cx + templeW * 0.25
+  const rightBreakY = pedPeak + pedH * 0.47
+
+  // Ruined outer pediment silhouette (classic Parthenon asymmetry: intact left slope, weathered broken right slope)
+  const ruinedPedPath = () => {
+    c.beginPath()
+    c.moveTo(tx - 15, pedBaseY)
+    c.lineTo(cx - templeW * 0.14, pedPeak + pedH * 0.27)
+    c.lineTo(cx - templeW * 0.12, pedPeak + pedH * 0.29) // subtle ancient notch on left slope
+    c.lineTo(cx - 4, pedPeak + 2.5)
+    c.lineTo(cx + 3, pedPeak + 5.5) // weathered flattened apex
+    c.lineTo(rightBreakX - 10, rightBreakY - 3)
+    c.lineTo(rightBreakX, rightBreakY + 6)
+    c.lineTo(rightBreakX + 12, rightBreakY + 13)
+    c.lineTo(entRight - 6, pedBaseY)
+    c.closePath()
+  }
+  const pedGrad = c.createLinearGradient(cx, pedPeak, cx, pedBaseY)
+  pedGrad.addColorStop(0, '#d9ad6e')
+  pedGrad.addColorStop(0.55, '#8c5e36')
+  pedGrad.addColorStop(1, '#432715')
+  ruinedPedPath()
   c.fillStyle = pedGrad
   c.fill()
-  c.strokeStyle = '#f8d290'
-  c.lineWidth = 2
+
+  // Deep recessed weathered inner tympanum
+  const insetX = templeW * 0.085
+  const insetY = 4.5
+  c.save()
+  ruinedPedPath()
+  c.clip()
+  c.beginPath()
+  c.moveTo(tx + insetX, pedBaseY - insetY)
+  c.lineTo(cx, pedPeak + 10)
+  c.lineTo(rightBreakX + 8, pedBaseY - insetY)
+  c.closePath()
+  const tympGrad = c.createLinearGradient(cx, pedPeak + 10, cx, pedBaseY - insetY)
+  tympGrad.addColorStop(0, '#24130a')
+  tympGrad.addColorStop(0.65, '#3e2313')
+  tympGrad.addColorStop(1, '#5d361e')
+  c.fillStyle = tympGrad
+  c.fill()
+
+  // Weathered remnants of classical pediment frieze sculptures
+  const relY = pedBaseY - insetY - pedH * 0.22
+  c.strokeStyle = 'rgba(232, 188, 118, 0.48)'
+  c.fillStyle = 'rgba(202, 152, 88, 0.44)'
+  c.lineWidth = 1.0
+  c.beginPath()
+  c.arc(cx - 2, relY, pedH * 0.15, 0, Math.PI * 2)
+  c.fill()
+  c.stroke()
+  for (const [side, count] of [
+    [-1, 3],
+    [1, 2],
+  ] as const) {
+    for (let k = 1; k <= count; k++) {
+      const rx = cx + side * (pedH * 0.34 + k * templeW * 0.072)
+      const rh = Math.max(4, pedH * (0.32 - k * 0.075))
+      c.beginPath()
+      c.ellipse(rx, pedBaseY - insetY - rh * 0.5, 3.0, rh * 0.5, side * 0.12, 0, Math.PI * 2)
+      c.fill()
+    }
+  }
+  c.restore()
+
+  // Sunlit golden rim along the weathered raking cornice & fracture line
+  c.strokeStyle = 'rgba(250, 218, 152, 0.78)'
+  c.lineWidth = 1.5
+  c.beginPath()
+  c.moveTo(tx - 15, pedBaseY)
+  c.lineTo(cx - templeW * 0.14, pedPeak + pedH * 0.27)
+  c.lineTo(cx - templeW * 0.12, pedPeak + pedH * 0.29)
+  c.lineTo(cx - 4, pedPeak + 2.5)
+  c.lineTo(cx + 3, pedPeak + 5.5)
+  c.lineTo(rightBreakX - 10, rightBreakY - 3)
+  c.lineTo(rightBreakX, rightBreakY + 6)
+  c.lineTo(rightBreakX + 12, rightBreakY + 13)
+  c.lineTo(entRight - 6, pedBaseY)
   c.stroke()
 
-  // Flanking Mediterranean cypress silhouettes
-  const drawCypress = (cxTree: number, baseY: number, th: number) => {
-    c.fillStyle = '#120a05'
+  // -------------------------------------------------------------------------
+  // 7. Fallen fluted column drums, scattered marble rubble & subtle creeping ivy
+  // -------------------------------------------------------------------------
+  const drawFallenDrum = (dx: number, dy: number, rx: number, ry: number, tilt: number) => {
+    c.save()
+    c.translate(dx, dy)
+    c.rotate(tilt)
+    const dg = c.createLinearGradient(-rx, -ry, rx, ry)
+    dg.addColorStop(0, '#c8975e')
+    dg.addColorStop(0.55, '#6a4428')
+    dg.addColorStop(1, '#26150c')
+    c.fillStyle = dg
+    c.beginPath()
+    c.roundRect(-rx, -ry, rx * 2, ry * 2, 2.2)
+    c.fill()
+    c.strokeStyle = 'rgba(250, 220, 162, 0.45)'
+    c.lineWidth = 0.7
+    c.beginPath()
+    c.moveTo(-rx + 1, -ry + 0.6)
+    c.lineTo(rx - 1, -ry + 0.6)
+    c.stroke()
+    c.strokeStyle = 'rgba(22, 11, 5, 0.35)'
+    for (const fy of [-ry * 0.35, 0, ry * 0.35]) {
+      c.beginPath()
+      c.moveTo(-rx + 1.5, fy)
+      c.lineTo(rx - 1.5, fy)
+      c.stroke()
+    }
+    c.restore()
+  }
+  // Two fallen marble column drums resting on the right terrace below the broken column
+  drawFallenDrum(tx + templeW + 10, podiumY + 14.5, 9.5, 5.2, 0.16)
+  drawFallenDrum(tx + templeW + 25, podiumY + 18.0, 6.8, 4.2, -0.22)
+  // Small carved stone fragment on the left steps
+  drawFallenDrum(tx - 16, podiumY + 16.5, 5.5, 3.4, -0.12)
+
+  // Subtle dark creeping Mediterranean ivy hugging the left podium corner & broken right column base
+  c.strokeStyle = 'rgba(22, 18, 12, 0.85)'
+  c.fillStyle = 'rgba(24, 20, 13, 0.88)'
+  c.lineWidth = 1.0
+  for (const [vx, vy, dir] of [
+    [tx - 8, podiumY + 18, 1],
+    [tx + templeW - 14, podiumY - 2, -1],
+  ] as const) {
+    c.beginPath()
+    c.moveTo(vx, vy)
+    c.quadraticCurveTo(vx + dir * 6, vy - 10, vx + dir * 3, vy - 20)
+    c.stroke()
+    for (let lf = 0; lf < 5; lf++) {
+      const ly = vy - 4 - lf * 3.8
+      const lx = vx + dir * (2 + (lf % 2) * 3.5)
+      c.beginPath()
+      c.ellipse(lx, ly, 2.2, 1.3, dir * 0.4, 0, Math.PI * 2)
+      c.fill()
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 8. Layered Mediterranean cypress silhouettes with warm golden rim light
+  // -------------------------------------------------------------------------
+  const drawCypress = (cxTree: number, baseY: number, th: number, rimDir: -1 | 1) => {
+    const treePath = () => {
+      c.beginPath()
+      c.moveTo(cxTree, baseY - th)
+      c.bezierCurveTo(cxTree + th * 0.10, baseY - th * 0.65, cxTree + th * 0.15, baseY - th * 0.25, cxTree + th * 0.09, baseY)
+      c.lineTo(cxTree - th * 0.09, baseY)
+      c.bezierCurveTo(cxTree - th * 0.15, baseY - th * 0.25, cxTree - th * 0.10, baseY - th * 0.65, cxTree, baseY - th)
+      c.closePath()
+    }
+    treePath()
+    c.fillStyle = '#120a07'
+    c.fill()
+    c.strokeStyle = 'rgba(246, 186, 102, 0.34)'
+    c.lineWidth = 1.0
     c.beginPath()
     c.moveTo(cxTree, baseY - th)
-    c.quadraticCurveTo(cxTree + th * 0.16, baseY - th * 0.35, cxTree + th * 0.11, baseY)
-    c.lineTo(cxTree - th * 0.11, baseY)
-    c.quadraticCurveTo(cxTree - th * 0.16, baseY - th * 0.35, cxTree, baseY - th)
-    c.closePath()
-    c.fill()
+    c.bezierCurveTo(
+      cxTree + rimDir * th * 0.10,
+      baseY - th * 0.65,
+      cxTree + rimDir * th * 0.15,
+      baseY - th * 0.25,
+      cxTree + rimDir * th * 0.09,
+      baseY,
+    )
+    c.stroke()
   }
-  drawCypress(tx - 24, podiumY + 14, colH * 0.9)
-  drawCypress(tx - 46, podiumY + 22, colH * 0.65)
-  drawCypress(tx + templeW + 26, podiumY + 16, colH * 0.85)
-  drawCypress(tx + templeW + 48, podiumY + 24, colH * 0.6)
+  drawCypress(tx - 32, podiumY + 22, colH * 0.94, 1)
+  drawCypress(tx - 56, podiumY + 28, colH * 0.66, 1)
+  drawCypress(tx + templeW + 38, podiumY + 24, colH * 0.88, -1)
+  drawCypress(tx + templeW + 62, podiumY + 30, colH * 0.60, -1)
 
   c.restore()
 }
@@ -4225,29 +4661,37 @@ function drawTimeGear(
   lineWidth: number,
 ) {
   if (r < 4 || alpha <= 0.01) return
-  const toothH = Math.max(3, r * 0.14)
+  const toothH = Math.max(2.6, r * 0.125)
   const outerR = r + toothH * 0.55
   const rootR = r - toothH * 0.45
   const rimInnerR = rootR * 0.78
-  const hubR = rootR * 0.24
+  const midRingR = rootR * 0.88
+  const hubR = rootR * 0.25
   const step = (Math.PI * 2) / teeth
 
   c.save()
   c.translate(cx, cy)
   c.rotate(angle)
   c.globalAlpha = alpha
-  c.strokeStyle = '#ffd98a'
-  c.fillStyle = 'rgba(255, 208, 118, 0.14)'
+
+  // Brushed antique brass metallic gradient
+  const brassGrad = c.createLinearGradient(-outerR, -outerR, outerR, outerR)
+  brassGrad.addColorStop(0, '#fff2c6')
+  brassGrad.addColorStop(0.35, '#f0be6a')
+  brassGrad.addColorStop(0.7, '#c68a3e')
+  brassGrad.addColorStop(1, '#ffe4a2')
+  c.strokeStyle = brassGrad
+  c.fillStyle = 'rgba(246, 194, 102, 0.12)'
   c.lineWidth = lineWidth
   c.lineJoin = 'round'
 
-  // Gear toothed outer contour
+  // Precision involute-style gear toothed outer contour
   c.beginPath()
   for (let i = 0; i < teeth; i++) {
     const a0 = i * step
-    const a1 = a0 + step * 0.18
+    const a1 = a0 + step * 0.16
     const a2 = a0 + step * 0.44
-    const a3 = a0 + step * 0.62
+    const a3 = a0 + step * 0.60
     const x0 = Math.cos(a0) * rootR
     const y0 = Math.sin(a0) * rootR
     if (i === 0) c.moveTo(x0, y0)
@@ -4260,64 +4704,85 @@ function drawTimeGear(
   c.fill()
   c.stroke()
 
-  // Inner cutout ring & hub
+  // Double engraved concentric bevel rings + tiny brass rivets
+  c.lineWidth = Math.max(0.75, lineWidth * 0.72)
+  c.beginPath()
+  c.arc(0, 0, midRingR, 0, Math.PI * 2)
+  c.stroke()
+  c.lineWidth = lineWidth
   c.beginPath()
   c.arc(0, 0, rimInnerR, 0, Math.PI * 2)
   c.stroke()
 
+  // Tapered double-ribbed watchmaker spokes
+  for (let s = 0; s < spokes; s++) {
+    const sa = (s / spokes) * Math.PI * 2
+    const spread = 0.08
+    c.beginPath()
+    c.moveTo(Math.cos(sa - spread) * hubR, Math.sin(sa - spread) * hubR)
+    c.lineTo(Math.cos(sa - spread * 0.45) * rimInnerR, Math.sin(sa - spread * 0.45) * rimInnerR)
+    c.moveTo(Math.cos(sa + spread) * hubR, Math.sin(sa + spread) * hubR)
+    c.lineTo(Math.cos(sa + spread * 0.45) * rimInnerR, Math.sin(sa + spread * 0.45) * rimInnerR)
+    c.stroke()
+    // Rivet pin where spoke meets rim
+    c.fillStyle = '#fff0c4'
+    c.beginPath()
+    c.arc(Math.cos(sa) * ((midRingR + rimInnerR) * 0.5), Math.sin(sa) * ((midRingR + rimInnerR) * 0.5), Math.max(0.9, r * 0.022), 0, Math.PI * 2)
+    c.fill()
+  }
+
+  // Jewel-bearing brass hub (subtle ruby horological jewel + gold pivot pin)
   c.beginPath()
   c.arc(0, 0, hubR, 0, Math.PI * 2)
   c.fillStyle = 'rgba(255, 224, 152, 0.24)'
   c.fill()
   c.stroke()
-
-  // Center axle pin
   c.beginPath()
-  c.arc(0, 0, Math.max(1.5, hubR * 0.38), 0, Math.PI * 2)
-  c.fillStyle = '#fff0c4'
+  c.arc(0, 0, Math.max(2, hubR * 0.55), 0, Math.PI * 2)
+  c.fillStyle = 'rgba(210, 74, 88, 0.72)'
   c.fill()
-
-  // Spokes connecting hub to inner rim
   c.beginPath()
-  for (let s = 0; s < spokes; s++) {
-    const sa = (s / spokes) * Math.PI * 2
-    const cosA = Math.cos(sa)
-    const sinA = Math.sin(sa)
-    c.moveTo(cosA * hubR, sinA * hubR)
-    c.lineTo(cosA * rimInnerR, sinA * rimInnerR)
-  }
-  c.stroke()
+  c.arc(0, 0, Math.max(1.2, hubR * 0.26), 0, Math.PI * 2)
+  c.fillStyle = '#fff6dc'
+  c.fill()
 
   c.restore()
 }
 
-function renderHistoryLive(c: CanvasRenderingContext2D, w: number, h: number, t: number, offsetX: number) {
+function renderHistoryLive(
+  c: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  t: number,
+  offsetX: number,
+  drawTempleOverGears = false,
+) {
   const px = smoothPx * 12
   const py = smoothPy * 8
 
   c.save()
   c.globalCompositeOperation = 'lighter'
 
-  // Celestial interlocking time gears above the Acropolis temple
-  const gearCenterX = sceneW * 0.5 - offsetX + px * 0.32
-  const gearCenterY = h * 0.32 + py * 0.22
+  // Celestial Antikythera Astrolabe & interlocking horological time gears above the Acropolis
+  const gearCenterX = sceneW * 0.5 - offsetX + px * 0.30
+  const gearCenterY = h * 0.31 + py * 0.20
   const baseUnit = Math.min(sceneW, h)
   const mainR = baseUnit * 0.145 * (1 + warpProgress * 0.12)
-  const gearAlpha = Math.min(0.95, 0.24 + energy * 0.24 + warpProgress * 0.44)
+  const gearAlpha = Math.min(0.95, 0.28 + energy * 0.26 + warpProgress * 0.42)
   const mainAngle = gearPhase
 
   if (gearCenterX > -baseUnit * 0.45 && gearCenterX < w + baseUnit * 0.45) {
-    // Soft golden core halo behind the clockwork (intensifies during click warp)
+    // Soft champagne-gold core halo behind the astrolabe
     stampGlow(
       c,
       spGold,
       gearCenterX,
       gearCenterY,
-      mainR * (2.1 + warpProgress * 1.6),
-      Math.min(0.95, 0.14 + energy * 0.14 + warpProgress * 0.42),
+      mainR * (2.2 + warpProgress * 1.5),
+      Math.min(0.95, 0.16 + energy * 0.14 + warpProgress * 0.38),
     )
 
-    // Expanding golden time-vortex ripples & radial speed streaks during warp transition
+    // Expanding golden time-vortex ripples during click warp
     if (warpProgress > 0.02) {
       c.save()
       c.translate(gearCenterX, gearCenterY)
@@ -4326,116 +4791,174 @@ function renderHistoryLive(c: CanvasRenderingContext2D, w: number, h: number, t:
         const ringR = mainR * (0.9 + wave * 3.2)
         c.strokeStyle = '#ffe59e'
         c.globalAlpha = (1 - wave) * warpProgress * 0.52
-        c.lineWidth = 1.6 + (1 - wave) * 1.4
+        c.lineWidth = 1.5 + (1 - wave) * 1.3
         c.beginPath()
         c.arc(0, 0, ringR, 0, Math.PI * 2)
-        c.stroke()
-      }
-      c.strokeStyle = '#ffd98a'
-      c.lineWidth = 1.2
-      for (let sIdx = 0; sIdx < 16; sIdx++) {
-        const sa = (sIdx / 16) * Math.PI * 2 + dialPhase * 0.6
-        const rStart = mainR * (1.5 + (sIdx % 3) * 0.25)
-        const rEnd = rStart + baseUnit * (0.12 + warpProgress * 0.26)
-        c.globalAlpha = warpProgress * (0.18 + (sIdx % 2) * 0.14)
-        c.beginPath()
-        c.moveTo(Math.cos(sa) * rStart, Math.sin(sa) * rStart)
-        c.lineTo(Math.cos(sa) * rEnd, Math.sin(sa) * rEnd)
         c.stroke()
       }
       c.restore()
     }
 
-    // Outer slow-rotating celestial dial ring with ticks & ancient orbital arcs
-    const dialR = baseUnit * 0.25 * (1 + warpProgress * 0.08)
+    // Outer celestial astrolabe rings: engraved degree scale + Roman numerals + tilted ecliptic orbit
+    const dialR = baseUnit * 0.255 * (1 + warpProgress * 0.08)
     c.save()
     c.translate(gearCenterX, gearCenterY)
-    c.rotate(-dialPhase)
-    c.strokeStyle = '#ffdf9a'
-    c.globalAlpha = gearAlpha * 0.72
-    c.lineWidth = 1.1 + warpProgress * 0.5
+
+    // Tilted 3D ecliptic armillary ellipse with orbiting golden celestial node
+    c.save()
+    c.rotate(-0.34 + Math.sin(t * 0.18) * 0.04)
+    c.strokeStyle = '#f5cf84'
+    c.globalAlpha = gearAlpha * 0.42
+    c.lineWidth = 1.0
     c.beginPath()
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2
-      const major = i % 6 === 0
-      const rIn = dialR * (major ? 0.89 : 0.94)
+    c.ellipse(0, 0, dialR * 1.24, dialR * 0.44, 0, 0, Math.PI * 2)
+    c.stroke()
+    const nodeA = t * 0.35
+    const nx = Math.cos(nodeA) * dialR * 1.24
+    const ny = Math.sin(nodeA) * dialR * 0.44
+    stampGlow(c, spGold, nx, ny, 7, gearAlpha * 0.9)
+    c.fillStyle = '#fff4d4'
+    c.globalAlpha = Math.min(1, gearAlpha * 1.1)
+    c.beginPath()
+    c.arc(nx, ny, 2.2, 0, Math.PI * 2)
+    c.fill()
+    c.restore()
+
+    // Dual-bezel engraved astrolabe degree ring (60 fine ticks + 12 major Roman hours)
+    c.rotate(-dialPhase)
+    c.strokeStyle = '#ffe2a0'
+    c.globalAlpha = gearAlpha * 0.68
+    c.lineWidth = 1.15
+    c.beginPath()
+    c.arc(0, 0, dialR, 0, Math.PI * 2)
+    c.stroke()
+    c.globalAlpha = gearAlpha * 0.38
+    c.lineWidth = 0.75
+    c.beginPath()
+    c.arc(0, 0, dialR * 0.88, 0, Math.PI * 2)
+    c.stroke()
+
+    c.globalAlpha = gearAlpha * 0.72
+    c.lineWidth = 1.0
+    c.beginPath()
+    for (let i = 0; i < 60; i++) {
+      const a = (i / 60) * Math.PI * 2
+      const major = i % 5 === 0
+      const rIn = dialR * (major ? 0.885 : 0.945)
       c.moveTo(Math.cos(a) * rIn, Math.sin(a) * rIn)
       c.lineTo(Math.cos(a) * dialR, Math.sin(a) * dialR)
     }
     c.stroke()
 
-    // Outer celestial star-trail arcs
-    c.strokeStyle = '#ffd17a'
-    c.globalAlpha = gearAlpha * 0.45
-    c.lineWidth = 1.0
+    // Subtle Roman numerals around the astrolabe chapter ring
+    if (dialR > 54) {
+      const romans = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI']
+      c.font = `600 ${Math.max(7, Math.round(dialR * 0.085))}px Georgia, "Times New Roman", serif`
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.fillStyle = '#ffebc0'
+      c.globalAlpha = gearAlpha * 0.76
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2 - Math.PI * 0.5
+        c.save()
+        c.translate(Math.cos(a) * dialR * 0.81, Math.sin(a) * dialR * 0.81)
+        c.rotate(a + Math.PI * 0.5)
+        c.fillText(romans[i]!, 0, 0)
+        c.restore()
+      }
+    }
+
+    // Outer broken star-trail astrolabe arcs
+    c.strokeStyle = '#ffd584'
+    c.globalAlpha = gearAlpha * 0.42
+    c.lineWidth = 0.95
     for (let arcIdx = 0; arcIdx < 3; arcIdx++) {
-      const ar = dialR * (1.1 + arcIdx * 0.11)
-      const aStart = arcIdx * 2.1 + dialPhase * (arcIdx % 2 === 0 ? 1.4 : -0.9)
+      const ar = dialR * (1.08 + arcIdx * 0.09)
+      const aStart = arcIdx * 2.1 + dialPhase * (arcIdx % 2 === 0 ? 1.3 : -0.8)
       c.beginPath()
-      c.arc(0, 0, ar, aStart, aStart + 1.15)
+      c.arc(0, 0, ar, aStart, aStart + 1.05)
       c.stroke()
     }
     c.restore()
 
-    // 1. Main central chronometer gear (18 teeth, clockwise)
-    drawTimeGear(c, gearCenterX, gearCenterY, mainR, 18, mainAngle, 6, gearAlpha, 1.35 + warpProgress * 0.4)
+    // 1. Main central chronometer gear (20 teeth, clockwise)
+    drawTimeGear(c, gearCenterX, gearCenterY, mainR, 20, mainAngle, 6, gearAlpha, 1.3 + warpProgress * 0.35)
 
-    // Clock hands inside main gear
+    // Refined Breguet / cathedral horological hands inside the central gear
+    const drawBreguetHand = (ang: number, len: number, width: number) => {
+      c.save()
+      c.rotate(ang)
+      c.strokeStyle = '#fff1ca'
+      c.fillStyle = '#ffebc0'
+      c.lineWidth = width
+      c.lineCap = 'round'
+      c.beginPath()
+      c.moveTo(-len * 0.16, 0)
+      c.lineTo(len * 0.68, 0)
+      c.stroke()
+      // Open Breguet pomme ring near tip
+      c.beginPath()
+      c.arc(len * 0.76, 0, width * 2.1, 0, Math.PI * 2)
+      c.stroke()
+      // Fine lance tip
+      c.beginPath()
+      c.moveTo(len * 0.76 + width * 2.1, 0)
+      c.lineTo(len, 0)
+      c.stroke()
+      c.restore()
+    }
     c.save()
     c.translate(gearCenterX, gearCenterY)
-    c.strokeStyle = '#ffefc2'
-    c.lineCap = 'round'
-    c.globalAlpha = Math.min(1, gearAlpha * 1.15)
-    // Hour hand
-    c.lineWidth = 1.8
-    c.beginPath()
-    c.moveTo(0, 0)
-    c.lineTo(Math.cos(mainAngle * 0.5 - Math.PI / 2) * mainR * 0.42, Math.sin(mainAngle * 0.5 - Math.PI / 2) * mainR * 0.42)
-    c.stroke()
-    // Minute hand
-    c.lineWidth = 1.2
-    c.beginPath()
-    c.moveTo(0, 0)
-    c.lineTo(Math.cos(mainAngle * 2.4 - Math.PI / 2) * mainR * 0.66, Math.sin(mainAngle * 2.4 - Math.PI / 2) * mainR * 0.66)
-    c.stroke()
+    c.globalAlpha = Math.min(1, gearAlpha * 1.2)
+    drawBreguetHand(mainAngle * 0.5 - Math.PI / 2, mainR * 0.48, 1.65)
+    drawBreguetHand(mainAngle * 2.4 - Math.PI / 2, mainR * 0.74, 1.15)
     c.restore()
 
-    // 2. Upper-right meshing gear (10 teeth, counter-clockwise)
-    const subR1 = mainR * 0.55
+    // 2. Upper-right meshing gear (12 teeth, counter-clockwise)
+    const subR1 = mainR * 0.56
     const dist1 = mainR + subR1
     const ang1 = -0.62
     const gx1 = gearCenterX + Math.cos(ang1) * dist1
     const gy1 = gearCenterY + Math.sin(ang1) * dist1
-    drawTimeGear(c, gx1, gy1, subR1, 10, -mainAngle * (18 / 10) + 0.31, 4, gearAlpha * 0.9, 1.2)
-    stampGlow(c, spAmber, gx1, gy1, subR1 * 1.4, 0.1 + energy * 0.1 + warpProgress * 0.25)
+    drawTimeGear(c, gx1, gy1, subR1, 12, -mainAngle * (20 / 12) + 0.26, 5, gearAlpha * 0.9, 1.15)
+    stampGlow(c, spAmber, gx1, gy1, subR1 * 1.35, 0.1 + energy * 0.1 + warpProgress * 0.22)
 
-    // 3. Lower-left meshing gear (12 teeth, counter-clockwise)
+    // 3. Lower-left meshing gear (14 teeth, counter-clockwise)
     const subR2 = mainR * 0.64
     const dist2 = mainR + subR2
     const ang2 = 2.48
     const gx2 = gearCenterX + Math.cos(ang2) * dist2
     const gy2 = gearCenterY + Math.sin(ang2) * dist2
-    drawTimeGear(c, gx2, gy2, subR2, 12, -mainAngle * (18 / 12) + 0.15, 5, gearAlpha * 0.88, 1.2)
+    drawTimeGear(c, gx2, gy2, subR2, 14, -mainAngle * (20 / 14) + 0.14, 5, gearAlpha * 0.88, 1.15)
 
-    // 4. Escapement mini-gear meshing with lower-left gear (8 teeth, clockwise)
+    // 4. Escapement mini-gear meshing with lower-left gear (9 teeth, clockwise)
     const subR3 = mainR * 0.34
     const dist3 = subR2 + subR3
     const ang3 = 3.55
     const gx3 = gx2 + Math.cos(ang3) * dist3
     const gy3 = gy2 + Math.sin(ang3) * dist3
-    drawTimeGear(c, gx3, gy3, subR3, 8, mainAngle * (18 / 8), 4, gearAlpha * 0.78, 1.05)
+    drawTimeGear(c, gx3, gy3, subR3, 9, mainAngle * (20 / 9), 4, gearAlpha * 0.78, 1.0)
   }
 
-  c.fillStyle = '#ffd584'
+  // Draw the classical Parthenon temple in front of the celestial astrolabe for true architectural depth
+  if (drawTempleOverGears) {
+    c.save()
+    c.globalCompositeOperation = 'source-over'
+    c.globalAlpha = 1
+    drawParthenonTemple(c, sceneW, h, offsetX)
+    c.restore()
+  }
+
+  c.fillStyle = '#ffe09c'
   for (let i = -2; i <= 2; i++) {
-    const spread = i * 0.19 + Math.sin(t * 0.22 + i) * 0.035
-    const originX = sceneW * 0.5 - offsetX + px * 0.35
+    const spread = i * 0.19 + Math.sin(t * 0.22 + i) * 0.032
+    const originX = sceneW * 0.5 - offsetX + px * 0.32
     const xEnd = originX + Math.sin(spread) * h * 1.35
-    const beamW = Math.min(sceneW, h) * 0.12
-    c.globalAlpha = (0.028 + energy * 0.024) * (0.75 + 0.25 * Math.sin(t * 0.6 + i))
+    const beamW = Math.min(sceneW, h) * 0.115
+    c.globalAlpha = (0.024 + energy * 0.022) * (0.75 + 0.25 * Math.sin(t * 0.55 + i))
     c.beginPath()
-    c.moveTo(originX - beamW * 0.18, -h * 0.1)
-    c.lineTo(originX + beamW * 0.18, -h * 0.1)
+    c.moveTo(originX - beamW * 0.16, -h * 0.1)
+    c.lineTo(originX + beamW * 0.16, -h * 0.1)
     c.lineTo(xEnd + beamW, h * 1.08)
     c.lineTo(xEnd - beamW, h * 1.08)
     c.closePath()
@@ -4446,42 +4969,12 @@ function renderHistoryLive(c: CanvasRenderingContext2D, w: number, h: number, t:
     const br = brazierCoords[i]!
     const bx = br.x - offsetX
     if (bx < -40 || bx > w + 40) continue
-    const flick = 0.72 + 0.28 * Math.sin(t * 8.5 + i * 2.3) * Math.cos(t * 5.1 + i)
-    stampGlow(c, spAmber, bx, br.y - 3, 28 * flick, 0.68 * flick)
-    stampGlow(c, spGold, bx, br.y - 5, 11 * flick, 0.92 * flick)
-    // Rising fiery embers drifting upward from each bronze brazier
-    for (let e = 0; e < 5; e++) {
-      const ep = (t * (0.42 + e * 0.09) + i * 0.4 + e * 0.21) % 1
-      const ex = bx + Math.sin(t * 3.2 + e * 2.1 + i) * (4 + ep * 14)
-      const ey = br.y - 6 - ep * 64
-      const eAlpha = (1 - ep) * 0.85
-      stampGlow(c, e % 2 === 0 ? spAmber : spCrimson, ex, ey, (1 - ep * 0.6) * 4.2, eAlpha)
-    }
-  }
-
-  for (let i = 0; i < 8; i++) {
-    const p = particles[i]!
-    const lx = (((p.x + Math.sin(t * 0.32 + p.phase) * 0.04) % 1) + 1) % 1 * sceneW - offsetX + px * 0.35
-    const ly = (((p.y - t * (0.014 + p.vy * 0.22)) % 1) + 1) % 1 * h * 0.78 + py * 0.25
-    const s = 2.6 + p.size * 1.5
-    stampGlow(c, spAmber, lx, ly, s * 3.8, 0.42 + energy * 0.22)
-    c.globalAlpha = 0.88
-    c.fillStyle = '#ffe7a8'
-    c.fillRect(lx - s * 0.55, ly - s * 0.75, s * 1.1, s * 1.4)
-  }
-
-  for (let i = 8; i < Math.min(36, particles.length); i++) {
-    const p = particles[i]!
-    const x = (((p.x + Math.sin(t * 0.55 + p.phase) * p.sway) % 1) + 1) % 1 * sceneW - offsetX + px * 0.4
-    const y = (((p.y - t * p.vy * 0.38) % 1) + 1) % 1 * h
-    const fl = 0.4 + 0.6 * Math.sin(t * 2.4 + p.phase)
-    stampGlow(c, spGold, x, y, p.size * 2.4, p.alpha * fl * 0.72)
+    const flick = 0.74 + 0.26 * Math.sin(t * 8.2 + i * 2.3) * Math.cos(t * 4.9 + i)
+    stampGlow(c, spAmber, bx, br.y - 3, 28 * flick, 0.65 * flick)
+    stampGlow(c, spGold, bx, br.y - 5, 11 * flick, 0.90 * flick)
   }
 
   c.restore()
-
-  // Interactive Curl vector-field golden time-sand vortex (reacts to mouse!)
-  stepAndDrawFlowField(c, w, h, t, 'history')
 }
 
 function renderCourageLive(c: CanvasRenderingContext2D, w: number, h: number, t: number, offsetX: number) {
@@ -4840,10 +5333,9 @@ function renderGalleryWebGLOverlay(
   }
 
   if (props.theme === 'history') {
-    // Classical Parthenon marble temple + cypresses + braziers over the cosmic nebula & Acropolis hill
-    drawParthenonTemple(c, sceneW, h, offsetX)
-    // Interlocking golden clockwork time gears + flickering brazier flames + time-sand vortex
-    renderHistoryLive(c, w, h, t, offsetX)
+    // Interlocking celestial astrolabe gears rising behind the Parthenon marble temple,
+    // with soft cathedral rays and flickering bronze brazier glow layered in front
+    renderHistoryLive(c, w, h, t, offsetX, true)
     return
   }
 
