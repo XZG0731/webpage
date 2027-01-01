@@ -142,15 +142,6 @@ interface BridgeCar {
   len: number
 }
 
-interface Balloon {
-  x: number
-  y: number
-  scale: number
-  speedX: number
-  bobPhase: number
-  palette: [string, string, string]
-}
-
 interface CloudPuff {
   x: number
   y: number
@@ -448,7 +439,6 @@ let stars: Star[] = []
 let particles: FloatingParticle[] = []
 let bridgeCars: BridgeCar[] = []
 let drones: { y: number; speed: number; dir: 1 | -1; phase: number; cyan: boolean; size: number }[] = []
-let balloons: Balloon[] = []
 let clouds: CloudPuff[] = []
 let rainCols: RainCol[] = []
 // Stored in sceneW x sceneH coordinates so they stay pixel-locked during panel expand!
@@ -547,7 +537,6 @@ function initSceneData() {
   stars = []
   particles = []
   drones = []
-  balloons = []
   clouds = []
   rainCols = []
 
@@ -598,31 +587,6 @@ function initSceneData() {
       speed: 0.045 + rng() * 0.055,
       phase: rng(),
       len: 7 + rng() * 5,
-    })
-  }
-
-  const palettes: [string, string, string][] = [
-    ['#d94e4e', '#f4a261', '#fff3d6'],
-    ['#2a6f97', '#61a5c2', '#f7ede2'],
-    ['#c8553d', '#f28f3b', '#ffd166'],
-    ['#4a4e69', '#c9ada7', '#f2e9e4'],
-    ['#e76f51', '#e9c46a', '#264653'],
-    ['#b56576', '#e56b6f', '#eaac8b'],
-  ]
-  const balloonSpecs = [
-    { x: 0.24, y: 0.30, scale: 1.05, speedX: 0.006 },
-    { x: 0.70, y: 0.24, scale: 0.78, speedX: 0.0048 },
-    { x: 0.50, y: 0.43, scale: 0.46, speedX: 0.0036 },
-  ]
-  for (let i = 0; i < balloonSpecs.length; i++) {
-    const sp = balloonSpecs[i]!
-    balloons.push({
-      x: sp.x,
-      y: sp.y,
-      scale: sp.scale,
-      speedX: sp.speedX,
-      bobPhase: rng() * Math.PI * 2,
-      palette: palettes[i % palettes.length]!,
     })
   }
 
@@ -2781,567 +2745,1316 @@ function renderTechnologyLive(c: CanvasRenderingContext2D, w: number, h: number,
   renderTechnologyTechOverlay(c, w, h, t, offsetX)
 }
 
-function drawRealisticBalloon(
+/**
+ * Ultra-detailed widebody twin-engine jetliner (787 / A350 silhouette) gliding across the sunset sky.
+ * Local space: origin at fuselage center, +X = nose, -X = tail, +Y = down.
+ */
+function drawDetailedAirliner(
   c: CanvasRenderingContext2D,
   x: number,
   y: number,
-  r: number,
-  palette: [string, string, string],
-  burnerGlow: number,
-  rimSide = 1,
+  scale: number,
+  pitch: number,
+  t: number,
 ) {
   c.save()
   c.translate(x, y)
+  c.rotate(pitch)
+  c.scale(scale, scale)
 
-  const basketY = r * 1.48
-  const basketW = r * 0.34
-  const basketH = r * 0.26
-  c.strokeStyle = 'rgba(54, 30, 34, 0.78)'
-  c.lineWidth = Math.max(0.7, r * 0.028)
-  c.beginPath()
-  c.moveTo(-r * 0.26, r * 1.04)
-  c.lineTo(-basketW * 0.45, basketY)
-  c.moveTo(r * 0.26, r * 1.04)
-  c.lineTo(basketW * 0.45, basketY)
-  c.stroke()
+  // Strobe & anti-collision beacon rhythms (authentic double-flash strobe + rotating red beacon)
+  const strobePhase = (t * 1.15) % 1
+  const strobeFlash =
+    (strobePhase < 0.045 ? 1 : 0) + (strobePhase > 0.11 && strobePhase < 0.155 ? 0.85 : 0)
+  const beaconPhase = (t * 0.82 + 0.35) % 1
+  const beaconGlow = Math.pow(Math.max(0, 1 - Math.abs(beaconPhase - 0.12) * 14), 2)
 
-  // Warm sunlit wicker basket with a soft rim highlight
-  const basketGrad = c.createLinearGradient(0, basketY, 0, basketY + basketH)
-  basketGrad.addColorStop(0, '#6b4228')
-  basketGrad.addColorStop(0.45, '#473022')
-  basketGrad.addColorStop(1, '#291a16')
-  c.fillStyle = basketGrad
-  c.fillRect(-basketW * 0.5, basketY, basketW, basketH)
-  c.fillStyle = 'rgba(255, 208, 138, 0.5)'
-  c.fillRect(-basketW * 0.5, basketY, basketW * 0.22, basketH * 0.35)
-  c.strokeStyle = 'rgba(255, 214, 150, 0.4)'
-  c.lineWidth = Math.max(0.6, r * 0.018)
-  c.beginPath()
-  c.moveTo(-basketW * 0.5, basketY)
-  c.lineTo(basketW * 0.5, basketY)
-  c.stroke()
-
-  // Envelope silhouette
-  const envelopePath = () => {
-    c.beginPath()
-    c.moveTo(0, -r)
-    c.bezierCurveTo(r * 1.12, -r, r * 1.08, r * 0.25, r * 0.3, r * 1.08)
-    c.lineTo(-r * 0.3, r * 1.08)
-    c.bezierCurveTo(-r * 1.08, r * 0.25, -r * 1.12, -r, 0, -r)
-    c.closePath()
+  // -------------------------------------------------------------------------
+  // 1. Twin two-layer high-altitude sunset contrails (bright core + fluffy dispersing plume)
+  // -------------------------------------------------------------------------
+  c.save()
+  c.lineCap = 'round'
+  for (const trail of [
+    { ox: -16, oy: -4.2, w0: 1.4, w1: 15.0, len: 520, alpha: 0.28 },
+    { ox: -22, oy: 12.2, w0: 2.0, w1: 19.5, len: 620, alpha: 0.38 },
+  ]) {
+    const steps = 18
+    for (let i = 0; i < steps; i++) {
+      const f0 = i / steps
+      const f1 = (i + 1) / steps
+      const x0 = trail.ox - f0 * trail.len
+      const x1 = trail.ox - f1 * trail.len
+      const drift0 = Math.sin(t * 1.15 + f0 * 9.5) * f0 * 4.5 + f0 * f0 * 9.0
+      const drift1 = Math.sin(t * 1.15 + f1 * 9.5) * f1 * 4.5 + f1 * f1 * 9.0
+      const fade = Math.pow(1 - f0, 1.45) * smoothstepSimple(0, 0.05, f1)
+      // Outer soft twilight plume
+      c.strokeStyle =
+        f0 < 0.38
+          ? `rgba(255, 206, 174, ${(trail.alpha * 0.52 * fade).toFixed(3)})`
+          : `rgba(218, 152, 174, ${(trail.alpha * 0.44 * fade).toFixed(3)})`
+      c.lineWidth = (trail.w0 + (trail.w1 - trail.w0) * Math.pow(f0, 0.8)) * 1.65
+      c.beginPath()
+      c.moveTo(x0, trail.oy + drift0)
+      c.lineTo(x1, trail.oy + drift1)
+      c.stroke()
+      // Crisp sunlit inner condensation core
+      if (f0 < 0.65) {
+        const coreFade = Math.pow(1 - f0 / 0.65, 1.3) * smoothstepSimple(0, 0.04, f1)
+        c.strokeStyle = `rgba(255, 238, 212, ${(trail.alpha * 0.92 * coreFade).toFixed(3)})`
+        c.lineWidth = trail.w0 + (trail.w1 * 0.36 - trail.w0) * f0
+        c.beginPath()
+        c.moveTo(x0, trail.oy + drift0)
+        c.lineTo(x1, trail.oy + drift1)
+        c.stroke()
+      }
+    }
   }
-  envelopePath()
-  c.fillStyle = palette[0]
+  c.restore()
+
+  // -------------------------------------------------------------------------
+  // 2. Far-side horizontal stabilizer & far-side swept wing + far turbofan
+  // -------------------------------------------------------------------------
+  // Far horizontal stabilizer (behind tail)
+  c.fillStyle = '#4e425e'
+  c.beginPath()
+  c.moveTo(-58, -1.8)
+  c.lineTo(-76, -8.5)
+  c.lineTo(-82, -7.2)
+  c.lineTo(-68, -0.5)
+  c.closePath()
   c.fill()
 
+  // Far swept wing (angled upward/backward in 3/4 view)
+  const farWingGrad = c.createLinearGradient(8, -4, -34, -27)
+  farWingGrad.addColorStop(0, '#6c5c7c')
+  farWingGrad.addColorStop(0.55, '#8c7694')
+  farWingGrad.addColorStop(1, '#c89b96')
+  c.fillStyle = farWingGrad
+  c.beginPath()
+  c.moveTo(15, -3.5)
+  c.lineTo(-17, -25.5)
+  c.lineTo(-26, -24.5)
+  c.lineTo(-6, -2.5)
+  c.closePath()
+  c.fill()
+
+  // Far wing leading-edge sunlit metallic glint
+  c.strokeStyle = 'rgba(255, 224, 186, 0.55)'
+  c.lineWidth = 0.75
+  c.beginPath()
+  c.moveTo(14.5, -3.6)
+  c.lineTo(-17, -25.5)
+  c.stroke()
+
+  // Far blended winglet
+  c.fillStyle = '#263a62'
+  c.beginPath()
+  c.moveTo(-17, -25.5)
+  c.lineTo(-22.5, -32.0)
+  c.lineTo(-26.5, -30.8)
+  c.lineTo(-25.2, -24.5)
+  c.closePath()
+  c.fill()
+
+  // Far turbofan nacelle tucked under far wing
+  c.fillStyle = '#5a4b68'
+  c.beginPath()
+  c.ellipse(5.5, -9.2, 8.8, 3.3, -0.05, 0, Math.PI * 2)
+  c.fill()
+  c.strokeStyle = 'rgba(255, 214, 168, 0.65)'
+  c.lineWidth = 0.75
+  c.beginPath()
+  c.ellipse(13.8, -9.5, 1.3, 3.0, 0, -Math.PI * 0.5, Math.PI * 0.5)
+  c.stroke()
+
+  // Far right-wingtip green navigation light
+  c.save()
+  c.globalCompositeOperation = 'lighter'
+  c.fillStyle = 'rgba(64, 248, 152, 0.92)'
+  c.beginPath()
+  c.arc(-22.5, -31.4, 1.35, 0, Math.PI * 2)
+  c.fill()
+  if (strobeFlash > 0.1) {
+    stampGlow(c, spWhite, -23.5, -31.0, 10 * strobeFlash, 0.62 * strobeFlash)
+  }
+  c.restore()
+
+  // -------------------------------------------------------------------------
+  // 3. Vertical stabilizer (swept tail fin with gradient livery & rudder line)
+  // -------------------------------------------------------------------------
+  const tailGrad = c.createLinearGradient(-46, -4, -76, -34)
+  tailGrad.addColorStop(0, '#182b52')
+  tailGrad.addColorStop(0.52, '#27467a')
+  tailGrad.addColorStop(0.84, '#b85c62')
+  tailGrad.addColorStop(1, '#f4a261')
+  c.fillStyle = tailGrad
+  c.beginPath()
+  c.moveTo(-43, -4.6)
+  c.quadraticCurveTo(-55, -14.5, -67.5, -32.2)
+  c.lineTo(-76.8, -31.4)
+  c.quadraticCurveTo(-72.5, -17.0, -68.2, -3.2)
+  c.closePath()
+  c.fill()
+
+  // Sweeping golden tail emblem stripe
   c.save()
   c.clip()
-
-  c.fillStyle = palette[1]
+  c.strokeStyle = 'rgba(255, 224, 156, 0.78)'
+  c.lineWidth = 2.1
   c.beginPath()
-  c.ellipse(0, 0, r * 0.54, r * 1.15, 0, 0, Math.PI * 2)
-  c.fill()
-
-  c.fillStyle = palette[2]
+  c.moveTo(-48, -4)
+  c.quadraticCurveTo(-61, -16, -75, -26)
+  c.stroke()
+  c.strokeStyle = 'rgba(255, 255, 255, 0.36)'
+  c.lineWidth = 0.9
   c.beginPath()
-  c.ellipse(0, 0, r * 0.22, r * 1.15, 0, 0, Math.PI * 2)
-  c.fill()
+  c.moveTo(-52, -3)
+  c.quadraticCurveTo(-63, -13, -76, -21)
+  c.stroke()
+  c.restore()
 
-  // Subtle gore seams following the curved envelope
-  c.strokeStyle = 'rgba(28, 12, 30, 0.16)'
-  c.lineWidth = Math.max(0.6, r * 0.014)
-  for (const k of [-0.86, -0.54, -0.22, 0.22, 0.54, 0.86]) {
+  // Tail leading-edge metallic highlight + rudder hinge seam
+  c.strokeStyle = 'rgba(255, 232, 200, 0.65)'
+  c.lineWidth = 0.85
+  c.beginPath()
+  c.moveTo(-43.5, -4.8)
+  c.quadraticCurveTo(-55, -14.5, -67.5, -32.2)
+  c.stroke()
+  c.strokeStyle = 'rgba(18, 16, 36, 0.38)'
+  c.lineWidth = 0.65
+  c.beginPath()
+  c.moveTo(-71.8, -31.6)
+  c.lineTo(-64.2, -3.8)
+  c.stroke()
+
+  // -------------------------------------------------------------------------
+  // 4. Fuselage (aerodynamic 787/A350 profile with cylindrical sunset lighting)
+  // -------------------------------------------------------------------------
+  const fuselagePath = () => {
     c.beginPath()
-    c.moveTo(0, -r)
-    c.bezierCurveTo(r * k * 1.35, -r * 0.55, r * k * 1.32, r * 0.42, r * k * 0.38, r * 1.08)
+    c.moveTo(76, 1.4) // radome nose tip
+    c.bezierCurveTo(75.5, -2.5, 68.5, -6.2, 56, -7.1) // nose & cockpit crown
+    c.lineTo(-34, -7.2) // upper cabin crown
+    c.bezierCurveTo(-50, -7.1, -63, -5.0, -77, -1.8) // upper tail taper
+    c.lineTo(-78.5, -0.4) // APU exhaust tail cone
+    c.bezierCurveTo(-63, 3.8, -46, 6.4, -26, 6.8) // lower tail upsweep
+    c.lineTo(54, 6.7) // lower belly
+    c.bezierCurveTo(66.5, 6.5, 75.2, 4.4, 76, 1.4) // lower nose curve
+    c.closePath()
+  }
+
+  // Top-to-bottom cylindrical shading: twilight lavender-silver crown -> pearl white -> warm sunset-gold underbelly
+  const bodyGrad = c.createLinearGradient(0, -7.4, 0, 7.2)
+  bodyGrad.addColorStop(0, '#c6c0dc')
+  bodyGrad.addColorStop(0.22, '#f4eff8')
+  bodyGrad.addColorStop(0.46, '#ffffff')
+  bodyGrad.addColorStop(0.68, '#d4b8c8')
+  bodyGrad.addColorStop(0.86, '#a46874')
+  bodyGrad.addColorStop(1, '#f5a96e') // golden sunset underbelly bounce
+  fuselagePath()
+  c.fillStyle = bodyGrad
+  c.fill()
+
+  // Clip interior fuselage details: livery stripe, belly fairing, cabin doors, windows, cockpit
+  c.save()
+  fuselagePath()
+  c.clip()
+
+  // Belly dark-navy lower hull tone & sunset specular sheen
+  const bellyGrad = c.createLinearGradient(0, 2.6, 0, 7.2)
+  bellyGrad.addColorStop(0, 'rgba(34, 42, 74, 0)')
+  bellyGrad.addColorStop(0.55, 'rgba(36, 40, 72, 0.42)')
+  bellyGrad.addColorStop(1, 'rgba(255, 178, 108, 0.58)')
+  c.fillStyle = bellyGrad
+  c.fillRect(-80, 2.4, 160, 6)
+
+  // Signature twin-tone cheatline stripe curving gracefully up into the tail
+  c.fillStyle = '#1f3b6e'
+  c.beginPath()
+  c.moveTo(64, 1.8)
+  c.lineTo(-34, 1.8)
+  c.quadraticCurveTo(-50, 1.6, -66, -3.8)
+  c.lineTo(-66, -1.6)
+  c.quadraticCurveTo(-50, 3.3, -34, 3.4)
+  c.lineTo(64, 3.1)
+  c.closePath()
+  c.fill()
+
+  c.fillStyle = '#f2994a'
+  c.beginPath()
+  c.moveTo(62, 1.1)
+  c.lineTo(-34, 1.1)
+  c.quadraticCurveTo(-49, 0.9, -64, -4.4)
+  c.lineTo(-64, -3.5)
+  c.quadraticCurveTo(-49, 1.7, -34, 1.85)
+  c.lineTo(62, 1.85)
+  c.closePath()
+  c.fill()
+
+  // Radome nose seam & subtle metallic fuselage panel rings
+  c.strokeStyle = 'rgba(40, 32, 56, 0.22)'
+  c.lineWidth = 0.55
+  c.beginPath()
+  c.moveTo(69.5, -4.2)
+  c.quadraticCurveTo(68.2, 0.5, 69.8, 5.2)
+  c.stroke()
+
+  c.strokeStyle = 'rgba(48, 38, 66, 0.11)'
+  c.lineWidth = 0.45
+  for (const sx of [48, 22, -6, -32, -52]) {
+    c.beginPath()
+    c.moveTo(sx, -7.2)
+    c.lineTo(sx, 6.8)
     c.stroke()
   }
 
-  // Soft spherical shading: cool twilight crown, warm sunset-lit belly
-  const sphereGrad = c.createRadialGradient(
-    rimSide * r * 0.45,
-    r * 0.55,
-    r * 0.08,
-    0,
-    -r * 0.1,
-    r * 1.45,
-  )
-  sphereGrad.addColorStop(0, 'rgba(255, 224, 168, 0.38)')
-  sphereGrad.addColorStop(0.45, 'rgba(255, 170, 110, 0.08)')
-  sphereGrad.addColorStop(1, 'rgba(24, 10, 38, 0.42)')
-  c.fillStyle = sphereGrad
-  c.fillRect(-r * 1.2, -r * 1.2, r * 2.4, r * 2.4)
+  // Cabin entry doors (fore, mid, aft)
+  c.strokeStyle = 'rgba(44, 42, 68, 0.36)'
+  c.lineWidth = 0.6
+  for (const dx of [53.5, 19.5, -35.5]) {
+    c.beginPath()
+    c.roundRect(dx, -3.1, 3.0, 5.6, 0.9)
+    c.stroke()
+  }
 
-  // Golden backlit rim along the sun-facing edge
-  c.strokeStyle = 'rgba(255, 226, 162, 0.72)'
-  c.lineWidth = Math.max(1, r * 0.045)
+  // 26 warm-lit passenger cabin windows in two cabin sections
+  for (let i = 0; i < 26; i++) {
+    const wx = 49.5 - i * 3.15
+    if (Math.abs(wx - 21.0) < 2.2) continue // skip mid-door gap
+    // Dark window frame
+    c.fillStyle = 'rgba(24, 28, 48, 0.85)'
+    c.beginPath()
+    c.roundRect(wx - 0.85, -2.55, 1.65, 2.25, 0.65)
+    c.fill()
+    // Warm amber interior cabin light glow
+    const lit = ((i * 7 + 3) % 5) !== 0
+    if (lit) {
+      c.fillStyle = 'rgba(255, 218, 148, 0.88)'
+      c.beginPath()
+      c.roundRect(wx - 0.55, -2.2, 1.05, 1.55, 0.45)
+      c.fill()
+    }
+  }
+
+  // Segmented panoramic cockpit windshield (with sunset specular reflection)
+  c.fillStyle = '#151d36'
   c.beginPath()
-  c.moveTo(rimSide * r * 0.12, -r * 0.98)
-  c.bezierCurveTo(
-    rimSide * r * 1.08,
-    -r * 0.92,
-    rimSide * r * 1.02,
-    r * 0.24,
-    rimSide * r * 0.28,
-    r * 1.06,
-  )
+  c.moveTo(68.2, -2.2)
+  c.lineTo(63.4, -4.6)
+  c.lineTo(58.4, -4.3)
+  c.lineTo(58.8, -1.9)
+  c.lineTo(67.4, -1.4)
+  c.closePath()
+  c.fill()
+  // Glass sunset reflection highlight + mullions
+  c.fillStyle = 'rgba(255, 206, 142, 0.42)'
+  c.beginPath()
+  c.moveTo(67.2, -2.1)
+  c.lineTo(63.4, -4.0)
+  c.lineTo(61.5, -3.8)
+  c.lineTo(64.5, -1.8)
+  c.closePath()
+  c.fill()
+  c.strokeStyle = 'rgba(230, 224, 240, 0.52)'
+  c.lineWidth = 0.55
+  c.beginPath()
+  c.moveTo(64.2, -4.4)
+  c.lineTo(63.8, -1.6)
+  c.moveTo(61.2, -4.4)
+  c.lineTo(61.0, -1.8)
   c.stroke()
 
-  // Warm glow from the burner inside the envelope mouth
-  if (burnerGlow > 0.05) {
-    c.globalCompositeOperation = 'lighter'
-    stampGlow(c, spAmber, 0, r * 0.92, r * 0.78, burnerGlow * 0.84)
-    c.fillStyle = `rgba(255, 220, 130, ${Math.min(0.85, burnerGlow * 0.9)})`
+  // APU dark titanium exhaust cone at tail tip
+  c.fillStyle = '#2d2638'
+  c.beginPath()
+  c.moveTo(-74.5, -2.2)
+  c.lineTo(-79.0, -0.5)
+  c.lineTo(-75.2, 1.2)
+  c.closePath()
+  c.fill()
+  c.restore()
+
+  // Dorsal Satcom Wi-Fi antenna dome & VHF blade antennas
+  c.fillStyle = '#dcd6ea'
+  c.beginPath()
+  c.ellipse(-18, -7.2, 6.2, 1.45, 0, Math.PI, Math.PI * 2)
+  c.fill()
+  c.fillStyle = '#9e96b4'
+  c.beginPath()
+  c.moveTo(28, -7.1)
+  c.lineTo(26.4, -9.6)
+  c.lineTo(24.8, -7.1)
+  c.closePath()
+  c.fill()
+
+  // Wing-to-body belly fairing
+  c.fillStyle = '#947488'
+  c.beginPath()
+  c.ellipse(6, 6.2, 19, 2.3, 0, 0, Math.PI * 2)
+  c.fill()
+
+  // -------------------------------------------------------------------------
+  // 5. Near-side horizontal stabilizer (tailplane)
+  // -------------------------------------------------------------------------
+  const hStabGrad = c.createLinearGradient(-56, -0.5, -80, 7.5)
+  hStabGrad.addColorStop(0, '#cfc4d8')
+  hStabGrad.addColorStop(0.55, '#92788e')
+  hStabGrad.addColorStop(1, '#e8a274')
+  c.fillStyle = hStabGrad
+  c.beginPath()
+  c.moveTo(-54, 0.2)
+  c.lineTo(-78, 7.2)
+  c.lineTo(-83.5, 5.4)
+  c.lineTo(-67, -1.2)
+  c.closePath()
+  c.fill()
+  c.strokeStyle = 'rgba(255, 224, 182, 0.65)'
+  c.lineWidth = 0.7
+  c.beginPath()
+  c.moveTo(-54, 0.2)
+  c.lineTo(-78, 7.2)
+  c.stroke()
+
+  // -------------------------------------------------------------------------
+  // 6. Near-side swept main wing, flap track fairings & blended winglet
+  // -------------------------------------------------------------------------
+  const nearWingGrad = c.createLinearGradient(18, 2, -32, 27)
+  nearWingGrad.addColorStop(0, '#e8dfe8')
+  nearWingGrad.addColorStop(0.38, '#bfa8b8')
+  nearWingGrad.addColorStop(0.75, '#7e627a')
+  nearWingGrad.addColorStop(1, '#e99d6e') // warm golden underside rim
+  c.fillStyle = nearWingGrad
+  c.beginPath()
+  c.moveTo(21, 3.2) // wing root leading edge
+  c.lineTo(-27, 25.5) // wingtip leading edge
+  c.lineTo(-34.5, 24.4) // wingtip trailing edge
+  c.lineTo(-10, 5.2) // wing root trailing edge
+  c.closePath()
+  c.fill()
+
+  // Metallic leading-edge slat highlight
+  c.strokeStyle = 'rgba(255, 232, 198, 0.82)'
+  c.lineWidth = 1.05
+  c.beginPath()
+  c.moveTo(20.6, 3.3)
+  c.lineTo(-27, 25.5)
+  c.stroke()
+
+  // Trailing-edge flap & aileron panel lines
+  c.strokeStyle = 'rgba(34, 24, 48, 0.32)'
+  c.lineWidth = 0.6
+  c.beginPath()
+  c.moveTo(-6, 5.6)
+  c.lineTo(-31.5, 23.2)
+  c.stroke()
+
+  // 4 aerodynamic flap track fairings under the near wing
+  c.fillStyle = '#58445c'
+  for (const [fx, fy, fl] of [
+    [1.5, 9.6, 5.2],
+    [-6.5, 13.8, 4.6],
+    [-14.5, 17.8, 4.0],
+    [-22.0, 21.4, 3.3],
+  ] as const) {
     c.beginPath()
-    c.ellipse(0, r * 1.02, r * 0.16, r * 0.09, 0, 0, Math.PI * 2)
+    c.ellipse(fx, fy, fl, 1.05, -0.06, 0, Math.PI * 2)
     c.fill()
   }
+
+  // Swept blended winglet on near wingtip
+  const wlGrad = c.createLinearGradient(-27, 25.5, -35, 17)
+  wlGrad.addColorStop(0, '#1e3a6e')
+  wlGrad.addColorStop(0.65, '#b65b62')
+  wlGrad.addColorStop(1, '#f4a261')
+  c.fillStyle = wlGrad
+  c.beginPath()
+  c.moveTo(-27, 25.5)
+  c.quadraticCurveTo(-30.5, 23.5, -33.8, 17.6)
+  c.lineTo(-37.2, 18.4)
+  c.quadraticCurveTo(-35.6, 22.8, -34.5, 24.4)
+  c.closePath()
+  c.fill()
+
+  // -------------------------------------------------------------------------
+  // 7. Near-side high-bypass turbofan engine (pylon, fan blades, chevron nozzle)
+  // -------------------------------------------------------------------------
+  // Engine pylon
+  c.fillStyle = '#8e7c94'
+  c.beginPath()
+  c.moveTo(10, 8.2)
+  c.lineTo(1, 12.2)
+  c.lineTo(-8, 11.4)
+  c.lineTo(-1, 7.6)
+  c.closePath()
+  c.fill()
+
+  // Exhaust core cone (dark titanium) + subtle heat shimmer
+  c.fillStyle = '#3a3044'
+  c.beginPath()
+  c.moveTo(-10.5, 9.8)
+  c.lineTo(-18.5, 12.2)
+  c.lineTo(-10.5, 14.8)
+  c.closePath()
+  c.fill()
+  c.fillStyle = 'rgba(255, 176, 98, 0.22)'
+  c.beginPath()
+  c.ellipse(-20.5, 12.3, 6.2, 2.0, 0, 0, Math.PI * 2)
+  c.fill()
+
+  // Nacelle cowling with cylindrical sunset gradient
+  const engGrad = c.createLinearGradient(0, 8.0, 0, 16.5)
+  engGrad.addColorStop(0, '#dbd4e6')
+  engGrad.addColorStop(0.35, '#f6f2fa')
+  engGrad.addColorStop(0.72, '#8b6e82')
+  engGrad.addColorStop(1, '#f0a268')
+  c.fillStyle = engGrad
+  c.beginPath()
+  c.moveTo(9.2, 8.3)
+  c.quadraticCurveTo(-1.5, 7.7, -11.5, 9.2)
+  c.lineTo(-11.5, 15.2)
+  c.quadraticCurveTo(-1.5, 16.7, 9.2, 16.0)
+  c.closePath()
+  c.fill()
+
+  // 787-style sawtooth chevron exhaust rim
+  c.fillStyle = '#4c3e58'
+  c.beginPath()
+  c.moveTo(-11.5, 9.2)
+  c.lineTo(-13.4, 10.2)
+  c.lineTo(-11.6, 11.2)
+  c.lineTo(-13.6, 12.2)
+  c.lineTo(-11.6, 13.2)
+  c.lineTo(-13.4, 14.2)
+  c.lineTo(-11.5, 15.2)
+  c.closePath()
+  c.fill()
+
+  // Polished metallic intake lip & dark fan cavity + spinning fan spinner
+  c.fillStyle = '#181828'
+  c.beginPath()
+  c.ellipse(9.2, 12.15, 2.2, 3.85, 0, 0, Math.PI * 2)
+  c.fill()
+  // Fan blade radial sheen
+  c.strokeStyle = 'rgba(165, 178, 210, 0.35)'
+  c.lineWidth = 0.55
+  for (let b = 0; b < 6; b++) {
+    const ba = (b / 6) * Math.PI * 2 + t * 9.0
+    c.beginPath()
+    c.moveTo(9.2, 12.15)
+    c.lineTo(9.2 + Math.cos(ba) * 1.6, 12.15 + Math.sin(ba) * 3.1)
+    c.stroke()
+  }
+  // Center spinner cone
+  c.fillStyle = '#d6d8e8'
+  c.beginPath()
+  c.arc(9.5, 12.15, 0.9, 0, Math.PI * 2)
+  c.fill()
+  // Chrome intake lip ring catching warm sunset light
+  c.strokeStyle = 'rgba(255, 232, 198, 0.92)'
+  c.lineWidth = 1.15
+  c.beginPath()
+  c.ellipse(9.2, 12.15, 2.25, 3.9, 0, -Math.PI * 0.52, Math.PI * 0.52)
+  c.stroke()
+
+  // -------------------------------------------------------------------------
+  // 8. Avionics lighting: landing light cone, red beacons, wingtip nav & strobe
+  // -------------------------------------------------------------------------
+  c.save()
+  c.globalCompositeOperation = 'lighter'
+
+  // Subtle volumetric landing light beam from wing root / nose gear bay
+  const beamGrad = c.createLinearGradient(22, 5.5, 92, 22)
+  beamGrad.addColorStop(0, 'rgba(255, 244, 212, 0.42)')
+  beamGrad.addColorStop(0.35, 'rgba(255, 230, 176, 0.14)')
+  beamGrad.addColorStop(1, 'rgba(255, 214, 150, 0)')
+  c.fillStyle = beamGrad
+  c.beginPath()
+  c.moveTo(21.5, 4.8)
+  c.lineTo(92, 14)
+  c.lineTo(86, 29)
+  c.lineTo(20.5, 6.2)
+  c.closePath()
+  c.fill()
+  stampGlow(c, spWhite, 21.5, 5.5, 5.2, 0.72)
+
+  // Near left-wingtip red navigation light + white double-flash strobe
+  c.fillStyle = 'rgba(255, 62, 62, 0.96)'
+  c.beginPath()
+  c.arc(-33.8, 18.2, 1.5, 0, Math.PI * 2)
+  c.fill()
+  stampGlow(c, spCrimson, -33.8, 18.2, 7.5, 0.42)
+  if (strobeFlash > 0.1) {
+    stampGlow(c, spWhite, -35.8, 18.8, 16 * strobeFlash, 0.88 * strobeFlash)
+    // Crisp 4-point star flare on strobe flash
+    c.strokeStyle = `rgba(255, 252, 245, ${(0.82 * strobeFlash).toFixed(2)})`
+    c.lineWidth = 0.9
+    c.beginPath()
+    c.moveTo(-35.8 - 10 * strobeFlash, 18.8)
+    c.lineTo(-35.8 + 10 * strobeFlash, 18.8)
+    c.moveTo(-35.8, 18.8 - 10 * strobeFlash)
+    c.lineTo(-35.8, 18.8 + 10 * strobeFlash)
+    c.stroke()
+  }
+
+  // Tail white navigation light
+  stampGlow(c, spWhite, -76.5, -31.2, 4.5, 0.55)
+
+  // Dorsal & ventral rotating red anti-collision beacons
+  if (beaconGlow > 0.04) {
+    stampGlow(c, spCrimson, 4.0, -7.6, 12 * beaconGlow, 0.82 * beaconGlow)
+    stampGlow(c, spCrimson, -6.0, 7.4, 11 * beaconGlow, 0.72 * beaconGlow)
+  }
   c.restore()
+
+  // High-altitude atmospheric sunset rim bloom wrapping the distant fuselage
+  c.save()
+  c.globalCompositeOperation = 'lighter'
+  const skyBloom = c.createRadialGradient(8, 2, 4, 0, 0, 64)
+  skyBloom.addColorStop(0, 'rgba(255, 214, 168, 0.14)')
+  skyBloom.addColorStop(0.55, 'rgba(240, 164, 146, 0.06)')
+  skyBloom.addColorStop(1, 'rgba(240, 164, 146, 0)')
+  c.fillStyle = skyBloom
+  c.beginPath()
+  c.ellipse(2, 0, 68, 24, 0, 0, Math.PI * 2)
+  c.fill()
+  c.restore()
+
   c.restore()
 }
 
-function drawSunsetSailboat(
+function smoothstepSimple(a: number, b: number, x: number): number {
+  const v = Math.max(0, Math.min(1, (x - a) / (b - a)))
+  return v * v * (3 - 2 * v)
+}
+
+function drawJourneyAirlinerFlyby(
+  c: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  sunX: number,
+  vanishY: number,
+  minDim: number,
+  t: number,
+  offsetX: number,
+  px: number,
+  py: number,
+  warpCurve: number,
+) {
+  // High-altitude distant flyby — deepest atmospheric layer (farther than horizon ship & headland lighthouse)
+  const u = (0.38 + t * (0.0082 + energy * 0.0022)) % 1.38 - 0.19
+  const baseX = u * sceneW - offsetX + px * 0.07
+  const baseY = h * (0.28 - u * 0.115) + Math.sin(t * 0.45) * 1.4 + py * 0.04
+  const push = 1 + warpCurve * 0.2
+  const ax = sunX + (baseX - sunX) * push
+  const ay = vanishY + (baseY - vanishY) * push
+  if (ax < -240 || ax > w + 240) return
+  const scale = Math.max(0.28, minDim / 1280) * (0.94 + u * 0.10) * (1 + warpCurve * 0.2)
+  const pitch = -0.135 + Math.sin(t * 0.38) * 0.008
+  c.save()
+  c.globalAlpha = 0.85
+  drawDetailedAirliner(c, ax, ay, scale, pitch, t)
+  c.restore()
+}
+
+/**
+ * Detailed distant coastal headland lighthouse on a rocky outcrop with keeper's cottage,
+ * rotating volumetric Fresnel beams, breaking surf foam, and shimmering water reflection.
+ */
+function drawDistantLighthouse(
   c: CanvasRenderingContext2D,
   x: number,
   y: number,
   scale: number,
   t: number,
+  sunSide: -1 | 1 = 1,
 ) {
-  const bob = Math.sin(t * 1.85) * 2.1 * scale
-  const tilt = Math.sin(t * 1.4) * 0.036
-
   c.save()
-  c.translate(x, y + bob)
+  c.translate(x, y)
+  c.scale(scale, scale)
 
-  // Soft water reflection & wake ripples below the hull
+  const rot = t * 0.72
+  const beamCos = Math.cos(rot)
+  const beamSin = Math.sin(rot)
+  const frontFlash = Math.pow(Math.max(0, beamSin), 6)
+  const lanternY = -56.5
+
+  // -------------------------------------------------------------------------
+  // 1. Shimmering water reflection (rock, tower silhouette & warm beacon streak)
+  // -------------------------------------------------------------------------
   c.save()
-  c.globalAlpha = 0.34
-  c.fillStyle = '#180c1c'
+  c.globalAlpha = 0.28
+  c.fillStyle = '#180c20'
+  for (let i = 0; i < 6; i++) {
+    const ry = 3.5 + i * 3.6
+    const rw = (36 - i * 4.2) + Math.sin(t * 2.4 + i * 1.3) * 3.5
+    c.fillRect(-rw * 0.5, ry, rw, 1.8)
+  }
+  c.globalCompositeOperation = 'lighter'
+  const reflAlpha = 0.26 + frontFlash * 0.36
+  for (let i = 0; i < 7; i++) {
+    const ry = 4.5 + i * 4.8
+    const rw = (4.5 + i * 1.3) + Math.sin(t * 3.8 + i * 1.9) * 2.4
+    c.fillStyle = `rgba(255, 220, 146, ${(reflAlpha * (1 - i * 0.12)).toFixed(3)})`
+    c.fillRect(-rw * 0.5, ry, rw, 1.6)
+  }
+  c.restore()
+
+  // -------------------------------------------------------------------------
+  // 2. Dual-layer rotating volumetric lighthouse beams (inner sharp beam + outer atmospheric haze)
+  // -------------------------------------------------------------------------
+  c.save()
+  c.globalCompositeOperation = 'lighter'
+  for (const dir of [1, -1] as const) {
+    const reach = beamCos * dir
+    const absReach = Math.abs(reach)
+    if (absReach < 0.08) continue
+    const side = reach >= 0 ? 1 : -1
+    const len = (108 + absReach * 165) * side
+    const spread = 14 + absReach * 22
+    const tiltY = -6 + Math.sin(rot * 0.5) * 4
+    const intensity = (0.14 + absReach * 0.25) * (dir === 1 ? 1 : 0.72)
+
+    // Wide atmospheric scattering cone
+    const outerGrad = c.createLinearGradient(0, lanternY, len, lanternY + tiltY)
+    outerGrad.addColorStop(0, `rgba(255, 228, 162, ${(intensity * 0.62).toFixed(3)})`)
+    outerGrad.addColorStop(0.45, `rgba(255, 198, 128, ${(intensity * 0.24).toFixed(3)})`)
+    outerGrad.addColorStop(1, 'rgba(255, 180, 110, 0)')
+    c.fillStyle = outerGrad
+    c.beginPath()
+    c.moveTo(0, lanternY - 2.6)
+    c.lineTo(len, lanternY + tiltY - spread * 1.45)
+    c.lineTo(len, lanternY + tiltY + spread * 1.45)
+    c.lineTo(0, lanternY + 2.6)
+    c.closePath()
+    c.fill()
+
+    // Focused Fresnel core beam
+    const coreGrad = c.createLinearGradient(0, lanternY, len * 0.88, lanternY + tiltY)
+    coreGrad.addColorStop(0, `rgba(255, 250, 222, ${(intensity * 1.45).toFixed(3)})`)
+    coreGrad.addColorStop(0.32, `rgba(255, 226, 158, ${(intensity * 0.72).toFixed(3)})`)
+    coreGrad.addColorStop(1, 'rgba(255, 194, 120, 0)')
+    c.fillStyle = coreGrad
+    c.beginPath()
+    c.moveTo(0, lanternY - 1.2)
+    c.lineTo(len * 0.88, lanternY + tiltY - spread * 0.52)
+    c.lineTo(len * 0.88, lanternY + tiltY + spread * 0.52)
+    c.lineTo(0, lanternY + 1.2)
+    c.closePath()
+    c.fill()
+  }
+  c.restore()
+
+  // -------------------------------------------------------------------------
+  // 3. Multi-layered rocky headland (rear reef + main cliff + foreground sea rocks + jetty)
+  // -------------------------------------------------------------------------
+  // Rear secondary rock spur (softer atmospheric violet-brown)
+  c.fillStyle = '#382238'
+  c.beginPath()
+  c.moveTo(-46, 2.2)
+  c.lineTo(-34, -5.8)
+  c.lineTo(-22, -7.8)
+  c.lineTo(-10, -4.0)
+  c.lineTo(-10, 2.2)
+  c.closePath()
+  c.fill()
+
+  // Main rocky headland cliff
+  const rockGrad = c.createLinearGradient(-32, -10, 34, 4)
+  if (sunSide > 0) {
+    rockGrad.addColorStop(0, '#180e22')
+    rockGrad.addColorStop(0.55, '#341d32')
+    rockGrad.addColorStop(0.86, '#6e3b42')
+    rockGrad.addColorStop(1, '#a45d50')
+  } else {
+    rockGrad.addColorStop(0, '#a45d50')
+    rockGrad.addColorStop(0.14, '#6e3b42')
+    rockGrad.addColorStop(0.45, '#341d32')
+    rockGrad.addColorStop(1, '#180e22')
+  }
+  c.fillStyle = rockGrad
+  c.beginPath()
+  c.moveTo(-40, 2.8)
+  c.lineTo(-30, -5.4)
+  c.lineTo(-19, -10.8)
+  c.lineTo(-8, -13.0)
+  c.lineTo(12, -12.4)
+  c.lineTo(24, -8.2)
+  c.lineTo(35, -3.0)
+  c.lineTo(42, 2.8)
+  c.closePath()
+  c.fill()
+
+  // Cliff facet shadows & sunlit rock strata ridges
+  c.fillStyle = 'rgba(18, 9, 26, 0.44)'
+  c.beginPath()
+  c.moveTo(-30, -5.4)
+  c.lineTo(-19, -10.8)
+  c.lineTo(-14, -3.2)
+  c.lineTo(-25, 2.6)
+  c.closePath()
+  c.fill()
+  c.strokeStyle = 'rgba(255, 206, 142, 0.48)'
+  c.lineWidth = 0.9
+  c.beginPath()
+  c.moveTo(sunSide > 0 ? 5 : -29, sunSide > 0 ? -12.5 : -5.4)
+  c.lineTo(sunSide > 0 ? 24 : -18, sunSide > 0 ? -8.2 : -10.8)
+  c.lineTo(sunSide > 0 ? 35 : -7, sunSide > 0 ? -3.0 : -12.8)
+  c.stroke()
+
+  // Foreground dark rock boulder & wooden jetty pilings on the right flank
+  c.fillStyle = '#1b0f22'
+  c.beginPath()
+  c.moveTo(-26, 3.0)
+  c.lineTo(-18, -3.4)
+  c.lineTo(-8, -2.6)
+  c.lineTo(-2, 3.0)
+  c.closePath()
+  c.fill()
+  c.strokeStyle = '#2c1828'
+  c.lineWidth = 1.0
+  c.beginPath()
+  c.moveTo(26, -3.6)
+  c.lineTo(41, -1.6)
+  for (const px of [29, 34, 39]) {
+    c.moveTo(px, -3.2)
+    c.lineTo(px, 2.5)
+  }
+  c.stroke()
+
+  // Multi-tier breaking surf foam lapping at the headland waterline
+  const surfPulse = 0.5 + 0.5 * Math.sin(t * 2.1)
+  c.strokeStyle = `rgba(255, 232, 198, ${(0.36 + surfPulse * 0.22).toFixed(2)})`
+  c.lineWidth = 1.25
+  c.beginPath()
+  c.moveTo(-42 - surfPulse * 2.2, 2.6)
+  c.quadraticCurveTo(-18, 1.0 + surfPulse * 0.9, 6, 2.4)
+  c.quadraticCurveTo(24, 3.2 - surfPulse * 0.6, 43 + surfPulse * 2.2, 2.3)
+  c.stroke()
+  c.strokeStyle = `rgba(255, 212, 168, ${(0.20 + (1 - surfPulse) * 0.14).toFixed(2)})`
+  c.lineWidth = 0.85
+  c.beginPath()
+  c.moveTo(-34, 4.4)
+  c.quadraticCurveTo(-6, 3.5 + surfPulse * 0.6, 26, 4.5)
+  c.stroke()
+
+  // -------------------------------------------------------------------------
+  // 4. Keeper's cottage with chimney smoke, warm mullioned windows & stone plinth
+  // -------------------------------------------------------------------------
+  // Faint chimney smoke drifting in evening breeze
   for (let i = 0; i < 4; i++) {
-    const ry = 4 * scale + i * 3.4 * scale
-    const rw = (22 - i * 3.5) * scale + Math.sin(t * 2.6 + i * 1.4) * 3 * scale
-    c.fillRect(-rw * 0.5, ry, rw, 1.8 * scale)
-  }
-  c.globalCompositeOperation = 'lighter'
-  c.strokeStyle = 'rgba(255, 206, 132, 0.42)'
-  c.lineWidth = Math.max(1, 1.15 * scale)
-  for (let i = 0; i < 3; i++) {
-    const wakeX = -(18 + i * 13) * scale - ((t * 14) % 12) * scale
-    const wakeW = (10 + i * 5) * scale
-    c.globalAlpha = 0.38 - i * 0.1
+    const f = i / 3
+    c.fillStyle = `rgba(236, 196, 184, ${((1 - f) * 0.16).toFixed(3)})`
     c.beginPath()
-    c.moveTo(wakeX, (2.5 + i * 1.4) * scale)
-    c.lineTo(wakeX - wakeW, (2.5 + i * 1.4) * scale)
+    c.ellipse(19.5 + f * 10, -25.5 - f * 7 + Math.sin(t * 1.6 + i) * 1.1, 1.3 + f * 2.2, 0.9 + f * 1.3, 0, 0, Math.PI * 2)
+    c.fill()
+  }
+  // Cottage chimney
+  c.fillStyle = '#2d192d'
+  c.fillRect(17.6, -24.5, 2.2, 5.2)
+  // Cottage walls (shaded left + warm sunlit right)
+  const cotGrad = c.createLinearGradient(6.5, -19, 21.5, -12)
+  cotGrad.addColorStop(0, '#3a2238')
+  cotGrad.addColorStop(0.65, '#5a3648')
+  cotGrad.addColorStop(1, '#9c5e56')
+  c.fillStyle = cotGrad
+  c.fillRect(6.8, -19.8, 14.5, 8.6)
+  // Pitched roof with eaves overhang
+  c.fillStyle = '#221226'
+  c.beginPath()
+  c.moveTo(5.2, -19.4)
+  c.lineTo(14.0, -24.8)
+  c.lineTo(22.8, -19.4)
+  c.closePath()
+  c.fill()
+  c.strokeStyle = 'rgba(255, 212, 152, 0.55)'
+  c.lineWidth = 0.75
+  c.beginPath()
+  c.moveTo(14.0, -24.8)
+  c.lineTo(22.8, -19.4)
+  c.stroke()
+  // Glowing cottage windows with dark crossbars
+  c.fillStyle = 'rgba(255, 218, 138, 0.94)'
+  c.fillRect(9.4, -16.8, 2.7, 3.0)
+  c.fillRect(15.2, -16.8, 2.7, 3.0)
+  c.strokeStyle = 'rgba(42, 22, 34, 0.65)'
+  c.lineWidth = 0.45
+  c.beginPath()
+  c.moveTo(10.75, -16.8)
+  c.lineTo(10.75, -13.8)
+  c.moveTo(16.55, -16.8)
+  c.lineTo(16.55, -13.8)
+  c.stroke()
+
+  // Heavy masonry stone plinth at tower base + arched entry doorway
+  c.fillStyle = '#3c253a'
+  c.fillRect(-9.2, -14.2, 18.4, 3.4)
+  c.strokeStyle = 'rgba(255, 206, 148, 0.35)'
+  c.lineWidth = 0.6
+  c.beginPath()
+  c.moveTo(-9.2, -14.2)
+  c.lineTo(9.2, -14.2)
+  c.stroke()
+
+  // -------------------------------------------------------------------------
+  // 5. Tapered red-and-white striped masonry lighthouse tower
+  // -------------------------------------------------------------------------
+  const towerPath = () => {
+    c.beginPath()
+    c.moveTo(-7.8, -12.4)
+    c.lineTo(-4.5, -50.8)
+    c.lineTo(4.5, -50.8)
+    c.lineTo(7.8, -12.4)
+    c.closePath()
+  }
+
+  // Base white masonry with cylindrical sunset lighting
+  const whiteGrad = c.createLinearGradient(-7.8, 0, 7.8, 0)
+  if (sunSide > 0) {
+    whiteGrad.addColorStop(0, '#503b54')
+    whiteGrad.addColorStop(0.42, '#b69aa8')
+    whiteGrad.addColorStop(0.80, '#f5d9c6')
+    whiteGrad.addColorStop(1, '#ffe7bc')
+  } else {
+    whiteGrad.addColorStop(0, '#ffe7bc')
+    whiteGrad.addColorStop(0.20, '#f5d9c6')
+    whiteGrad.addColorStop(0.58, '#b69aa8')
+    whiteGrad.addColorStop(1, '#503b54')
+  }
+  towerPath()
+  c.fillStyle = whiteGrad
+  c.fill()
+
+  // Iconic crimson horizontal bands + subtle masonry course seams
+  c.save()
+  towerPath()
+  c.clip()
+  const redGrad = c.createLinearGradient(-7.8, 0, 7.8, 0)
+  if (sunSide > 0) {
+    redGrad.addColorStop(0, '#401424')
+    redGrad.addColorStop(0.48, '#8d2432')
+    redGrad.addColorStop(0.85, '#dc493a')
+    redGrad.addColorStop(1, '#ff9868')
+  } else {
+    redGrad.addColorStop(0, '#ff9868')
+    redGrad.addColorStop(0.15, '#dc493a')
+    redGrad.addColorStop(0.52, '#8d2432')
+    redGrad.addColorStop(1, '#401424')
+  }
+  c.fillStyle = redGrad
+  c.fillRect(-9, -46.2, 18, 9.6)
+  c.fillRect(-9, -27.8, 18, 9.8)
+
+  // Subtle horizontal stone course lines & sunlit rim highlight
+  c.strokeStyle = 'rgba(28, 14, 34, 0.16)'
+  c.lineWidth = 0.5
+  for (const sy of [-46.2, -36.6, -27.8, -18.0]) {
+    c.beginPath()
+    c.moveTo(-9, sy)
+    c.lineTo(9, sy)
     c.stroke()
   }
   c.restore()
 
-  c.rotate(tilt)
-
-  // Main mast & boom
-  const mastH = 38 * scale
-  c.strokeStyle = '#2a1626'
-  c.lineWidth = Math.max(1.2, 1.7 * scale)
+  // Arched wooden entry door at base + glowing vertical tower slit windows
+  c.fillStyle = '#241222'
   c.beginPath()
-  c.moveTo(0, -1 * scale)
-  c.lineTo(0, -mastH)
-  c.stroke()
-
-  // Main sail (left/aft, billowing forward with warm sunset backlight)
-  const billow = (3.5 + Math.sin(t * 2.2) * 0.9) * scale
-  c.beginPath()
-  c.moveTo(-1.2 * scale, -mastH + 2 * scale)
-  c.quadraticCurveTo(-18 * scale - billow, -mastH * 0.52, -16 * scale, -7 * scale)
-  c.lineTo(-1.2 * scale, -7 * scale)
-  c.closePath()
-  const mainSailGrad = c.createLinearGradient(-18 * scale, -mastH * 0.5, 0, -mastH * 0.5)
-  mainSailGrad.addColorStop(0, '#361a2e')
-  mainSailGrad.addColorStop(0.68, '#7a3b42')
-  mainSailGrad.addColorStop(1, '#f4b16e')
-  c.fillStyle = mainSailGrad
-  c.fill()
-  c.strokeStyle = 'rgba(255, 224, 166, 0.72)'
-  c.lineWidth = Math.max(0.8, 0.95 * scale)
-  c.stroke()
-
-  // Foresail / jib (right/bow)
-  c.beginPath()
-  c.moveTo(1.2 * scale, -mastH + 5 * scale)
-  c.quadraticCurveTo(13 * scale + billow * 0.7, -mastH * 0.45, 19 * scale, -6.5 * scale)
-  c.lineTo(1.2 * scale, -7.5 * scale)
-  c.closePath()
-  const jibGrad = c.createLinearGradient(0, -mastH * 0.45, 19 * scale, -mastH * 0.45)
-  jibGrad.addColorStop(0, '#f7c17c')
-  jibGrad.addColorStop(0.45, '#9d4d46')
-  jibGrad.addColorStop(1, '#3b1c30')
-  c.fillStyle = jibGrad
-  c.fill()
-  c.strokeStyle = 'rgba(255, 232, 182, 0.68)'
-  c.lineWidth = Math.max(0.8, 0.9 * scale)
-  c.stroke()
-
-  // Masthead fluttering pennant
-  const flutter = Math.sin(t * 6.5) * 2.2 * scale
-  c.fillStyle = '#ff9f68'
-  c.beginPath()
-  c.moveTo(0, -mastH)
-  c.lineTo(-8 * scale, -mastH + 1.4 * scale + flutter)
-  c.lineTo(0, -mastH + 3.2 * scale)
+  c.arc(0, -14.8, 1.8, Math.PI, Math.PI * 2)
+  c.lineTo(1.8, -12.4)
+  c.lineTo(-1.8, -12.4)
   c.closePath()
   c.fill()
+  c.fillStyle = 'rgba(255, 218, 142, 0.88)'
+  c.fillRect(-0.85, -42.4, 1.7, 2.6)
+  c.fillRect(-0.85, -32.4, 1.7, 2.6)
+  c.fillRect(-0.85, -22.6, 1.7, 2.6)
 
-  // Curved wooden hull
+  // -------------------------------------------------------------------------
+  // 6. Corbelled gallery deck, iron railing, glass lantern room & copper cupola dome
+  // -------------------------------------------------------------------------
+  // Decorative angled corbel brackets under the gallery deck
+  c.fillStyle = '#28162c'
   c.beginPath()
-  c.moveTo(-21 * scale, -4.5 * scale)
-  c.quadraticCurveTo(0, -2.2 * scale, 24 * scale, -5.5 * scale)
-  c.quadraticCurveTo(18 * scale, 3.8 * scale, 10 * scale, 4.2 * scale)
-  c.lineTo(-14 * scale, 4.2 * scale)
-  c.quadraticCurveTo(-19 * scale, 3.2 * scale, -21 * scale, -4.5 * scale)
+  c.moveTo(-6.8, -50.6)
+  c.lineTo(-4.5, -48.2)
+  c.lineTo(4.5, -48.2)
+  c.lineTo(6.8, -50.6)
   c.closePath()
-  const hullGrad = c.createLinearGradient(0, -5 * scale, 0, 4.5 * scale)
-  hullGrad.addColorStop(0, '#4a2333')
-  hullGrad.addColorStop(0.55, '#1d0e1c')
-  hullGrad.addColorStop(1, '#0e0712')
-  c.fillStyle = hullGrad
   c.fill()
-
-  // Sunset golden rim highlight along the gunwale
-  c.strokeStyle = 'rgba(255, 212, 138, 0.78)'
-  c.lineWidth = Math.max(0.9, 1.15 * scale)
+  // Gallery platform
+  c.fillStyle = '#221226'
+  c.fillRect(-7.2, -52.4, 14.4, 2.0)
+  c.strokeStyle = 'rgba(255, 212, 152, 0.62)'
+  c.lineWidth = 0.65
   c.beginPath()
-  c.moveTo(-20 * scale, -4.3 * scale)
-  c.quadraticCurveTo(0, -2.2 * scale, 23.2 * scale, -5.3 * scale)
+  c.moveTo(-7.2, -52.4)
+  c.lineTo(7.2, -52.4)
   c.stroke()
 
-  // Warm glowing deck lantern
+  // Railing posts & top bar
+  c.strokeStyle = 'rgba(42, 24, 46, 0.85)'
+  c.lineWidth = 0.6
+  c.beginPath()
+  c.moveTo(-6.4, -54.5)
+  c.lineTo(6.4, -54.5)
+  for (const rx of [-6.2, -3.1, 0, 3.1, 6.2]) {
+    c.moveTo(rx, -52.2)
+    c.lineTo(rx, -54.5)
+  }
+  c.stroke()
+
+  // Glass lantern room housing
+  c.fillStyle = 'rgba(255, 238, 190, 0.72)'
+  c.fillRect(-3.6, -60.2, 7.2, 8.0)
+  // Dark iron glazing mullions
+  c.strokeStyle = '#2a182e'
+  c.lineWidth = 0.65
+  c.strokeRect(-3.6, -60.2, 7.2, 8.0)
+  c.beginPath()
+  c.moveTo(-1.2, -60.2)
+  c.lineTo(-1.2, -52.2)
+  c.moveTo(1.2, -60.2)
+  c.lineTo(1.2, -52.2)
+  c.stroke()
+
+  // Domed cupola roof + finial spire
+  c.fillStyle = '#2a172c'
+  c.beginPath()
+  c.arc(0, -60.0, 4.4, Math.PI, Math.PI * 2)
+  c.closePath()
+  c.fill()
+  c.strokeStyle = 'rgba(255, 214, 150, 0.65)'
+  c.lineWidth = 0.75
+  c.beginPath()
+  c.arc(0, -60.0, 4.3, sunSide > 0 ? -Math.PI * 0.45 : Math.PI, sunSide > 0 ? 0 : -Math.PI * 0.55)
+  c.stroke()
+  c.strokeStyle = '#2a172c'
+  c.lineWidth = 0.8
+  c.beginPath()
+  c.moveTo(0, -64.2)
+  c.lineTo(0, -68.4)
+  c.stroke()
+
+  // -------------------------------------------------------------------------
+  // 7. Incandescent Fresnel lens core & star flare when sweeping viewer
+  // -------------------------------------------------------------------------
   c.save()
   c.globalCompositeOperation = 'lighter'
-  stampGlow(c, spAmber, -5 * scale, -5.2 * scale, 7.5 * scale, 0.78)
-  c.fillStyle = '#fff2c2'
+  const coreGlow = 0.62 + frontFlash * 0.38
+  stampGlow(c, spAmber, 0, lanternY, 16 + frontFlash * 18, coreGlow)
+  stampGlow(c, spWhite, 0, lanternY, 6 + frontFlash * 8, 0.78 + frontFlash * 0.22)
+  c.fillStyle = '#fff9e6'
   c.beginPath()
-  c.arc(-5 * scale, -5.2 * scale, Math.max(1.2, 1.5 * scale), 0, Math.PI * 2)
+  c.arc(0, lanternY, 2.0 + frontFlash * 0.8, 0, Math.PI * 2)
   c.fill()
+  if (frontFlash > 0.15) {
+    c.strokeStyle = `rgba(255, 248, 224, ${(0.85 * frontFlash).toFixed(2)})`
+    c.lineWidth = 0.9
+    const fl = 14 * frontFlash
+    c.beginPath()
+    c.moveTo(-fl, lanternY)
+    c.lineTo(fl, lanternY)
+    c.moveTo(0, lanternY - fl * 0.7)
+    c.lineTo(0, lanternY + fl * 0.7)
+    c.stroke()
+  }
   c.restore()
 
   c.restore()
 }
 
-function drawSunsetBuoy(
+/**
+ * Fine-detailed distant ocean liner cruising along the far sunset horizon (farther than the lighthouse).
+ * Local space: origin at mid-waterline, bow faces -X (cruising left toward the golden sunset).
+ */
+function drawDistantOceanLiner(
   c: CanvasRenderingContext2D,
   x: number,
   y: number,
   scale: number,
   t: number,
-  sunSide: -1 | 1,
 ) {
-  const s = Math.max(0.1, Math.abs(scale))
-  const bob = Math.sin(t * 1.75 + 0.6) * 2.1 * s
-  const tilt = Math.sin(t * 1.22 + 0.4) * 0.052 + Math.sin(t * 0.53) * 0.016
-  const flash = Math.pow(Math.max(0, Math.sin(t * 2.35 + 0.4)), 16)
-  const litX = sunSide * 14 * s
-  const darkX = -sunSide * 14 * s
+  const s = Math.max(0.12, Math.abs(scale))
+  const bob = Math.sin(t * 1.15 + 0.8) * 0.45 * s
 
   c.save()
   c.translate(x, y + bob)
+  c.scale(s, s)
 
-  // Submerged mooring chain and anchor shadow
+  // -------------------------------------------------------------------------
+  // 1. Far-horizon shimmering wake & subtle hull/light water reflection
+  // -------------------------------------------------------------------------
   c.save()
-  c.strokeStyle = 'rgba(22, 10, 30, 0.45)'
-  c.lineWidth = Math.max(0.9, 1.25 * s)
-  c.setLineDash([2.4 * s, 1.7 * s])
-  c.beginPath()
-  c.moveTo(0, 2.0 * s)
-  c.quadraticCurveTo(Math.sin(t * 1.1) * 2.2 * s, 9.0 * s, Math.sin(t * 0.65) * 4.5 * s, 16.5 * s)
-  c.stroke()
-  c.setLineDash([])
-  c.restore()
-
-  // Ripple-broken dark & golden reflection under the buoy
-  c.save()
-  for (let i = 0; i < 8; i++) {
-    const frac = i / 8
-    const ry = (3.5 + i * 3.1) * s
-    const wobble = Math.sin(t * 2.7 + i * 1.85) * (1.4 + i * 0.42) * s
-    const rw = (22 - i * 1.9) * s * (0.84 + 0.16 * Math.sin(t * 3.2 + i * 0.9))
-    c.globalAlpha = (1 - frac) * 0.62
-    c.fillStyle = i % 3 === 1 ? 'rgba(255, 216, 162, 0.38)' : 'rgba(128, 36, 46, 0.56)'
-    c.fillRect(wobble - rw * 0.5, ry, rw, Math.max(1, 1.7 * s))
+  // Soft dark hull silhouette reflection on sea
+  c.globalAlpha = 0.24
+  c.fillStyle = '#1b0f22'
+  for (let i = 0; i < 4; i++) {
+    const ry = 1.6 + i * 2.1
+    const rw = (88 - i * 11) + Math.sin(t * 2.2 + i * 1.5) * 3.0
+    c.fillRect(-rw * 0.5, ry, rw, 1.1)
   }
+
+  // Long sunlit stern wake trailing behind the ship (+X)
   c.globalCompositeOperation = 'lighter'
-  // Expanding elliptical swell rings around the waterline
-  for (let r = 0; r < 3; r++) {
-    const phase = (((t * 0.42 + r / 3) % 1) + 1) % 1
-    const rx = Math.max(0.5, (13.5 + phase * 32) * s)
-    const ry = (3.1 + phase * 7.6) * s
-    c.strokeStyle = `rgba(255, 194, 124, ${(1 - phase) * 0.42})`
-    c.lineWidth = Math.max(0.7, (1 - phase) * 1.25 * s)
-    c.beginPath()
-    c.ellipse(0, 2.8 * s, rx, ry, 0, 0, Math.PI * 2)
-    c.stroke()
-  }
-  // Dark contact shadow + warm foam collar where the hull meets the sea
-  c.globalCompositeOperation = 'source-over'
-  c.globalAlpha = 0.34
-  c.fillStyle = '#1c0d22'
+  const wakeGrad = c.createLinearGradient(36, 0.8, 128, 1.8)
+  wakeGrad.addColorStop(0, 'rgba(255, 226, 178, 0.42)')
+  wakeGrad.addColorStop(0.45, 'rgba(255, 198, 138, 0.18)')
+  wakeGrad.addColorStop(1, 'rgba(255, 180, 120, 0)')
+  c.strokeStyle = wakeGrad
+  c.lineWidth = 1.35
   c.beginPath()
-  c.ellipse(0, 2.2 * s, 12.6 * s, 2.1 * s, 0, 0, Math.PI * 2)
-  c.fill()
-  c.globalAlpha = 1
-  c.globalCompositeOperation = 'lighter'
-  c.strokeStyle = `rgba(255, 228, 180, ${0.55 + flash * 0.2})`
-  c.lineWidth = Math.max(0.9, 1.25 * s)
-  c.beginPath()
-  c.ellipse(0, 2.6 * s, 13.8 * s, 2.8 * s, 0, Math.PI * 0.06, Math.PI * 0.94)
+  c.moveTo(41, 0.7)
+  c.quadraticCurveTo(78, 1.4 + Math.sin(t * 1.8) * 0.5, 128, 2.0)
   c.stroke()
+  c.lineWidth = 0.8
+  c.beginPath()
+  c.moveTo(43, 2.0)
+  c.quadraticCurveTo(74, 3.0, 110, 3.6)
+  c.stroke()
+
+  // Warm amber cabin light reflections glimmering on ripples below
+  for (let i = 0; i < 9; i++) {
+    const rx = -30 + i * 7.8 + Math.sin(t * 3.1 + i * 1.7) * 1.2
+    c.fillStyle = `rgba(255, 214, 144, ${(0.18 + 0.08 * Math.sin(t * 2.7 + i)).toFixed(3)})`
+    c.fillRect(rx, 2.4 + (i % 2) * 1.4, 3.2, 0.85)
+  }
   c.restore()
 
-  c.rotate(tilt)
-
-  // Buoyant red hull drum with curved retroreflective white band
-  const hullPath = () => {
-    c.beginPath()
-    c.moveTo(-13 * s, -3.2 * s)
-    c.bezierCurveTo(-14.2 * s, -8.2 * s, -13 * s, -14.2 * s, -9.4 * s, -17.6 * s)
-    c.lineTo(9.4 * s, -17.6 * s)
-    c.bezierCurveTo(13 * s, -14.2 * s, 14.2 * s, -8.2 * s, 13 * s, -3.2 * s)
-    c.quadraticCurveTo(0, 7.6 * s, -13 * s, -3.2 * s)
-    c.closePath()
-  }
+  // -------------------------------------------------------------------------
+  // 2. Faint sunset-lit funnel smoke plume drifting aft (+X)
+  // -------------------------------------------------------------------------
   c.save()
-  hullPath()
-  c.clip()
-  const hullGrad = c.createLinearGradient(litX, -14 * s, darkX, -2 * s)
-  hullGrad.addColorStop(0, '#ffb671')
-  hullGrad.addColorStop(0.24, '#e05a48')
-  hullGrad.addColorStop(0.62, '#a42e3c')
-  hullGrad.addColorStop(1, '#3b182e')
-  c.fillStyle = hullGrad
-  c.fillRect(-16 * s, -20 * s, 32 * s, 24 * s)
-
-  // Curved white reflective band with warm sun-side sheen
-  const bandGrad = c.createLinearGradient(litX, -10 * s, darkX, -8 * s)
-  bandGrad.addColorStop(0, '#fff4dd')
-  bandGrad.addColorStop(0.55, '#efd8c4')
-  bandGrad.addColorStop(1, '#8a6470')
-  c.fillStyle = bandGrad
-  c.beginPath()
-  c.moveTo(-15 * s, -12.4 * s)
-  c.quadraticCurveTo(0, -10.0 * s, 15 * s, -12.4 * s)
-  c.lineTo(15 * s, -8.2 * s)
-  c.quadraticCurveTo(0, -5.8 * s, -15 * s, -8.2 * s)
-  c.closePath()
-  c.fill()
-  // Thin dark trim lines framing the reflective band
-  c.strokeStyle = 'rgba(44, 18, 40, 0.55)'
-  c.lineWidth = Math.max(0.6, 0.7 * s)
-  c.beginPath()
-  c.moveTo(-15 * s, -12.4 * s)
-  c.quadraticCurveTo(0, -10.0 * s, 15 * s, -12.4 * s)
-  c.moveTo(-15 * s, -8.2 * s)
-  c.quadraticCurveTo(0, -5.8 * s, 15 * s, -8.2 * s)
-  c.stroke()
-
-  // Waterline grime band + golden glint where the swell laps the hull
-  const waterGrad = c.createLinearGradient(0, -4.6 * s, 0, 2 * s)
-  waterGrad.addColorStop(0, 'rgba(34, 16, 38, 0)')
-  waterGrad.addColorStop(1, 'rgba(20, 10, 28, 0.72)')
-  c.fillStyle = waterGrad
-  c.fillRect(-16 * s, -4.6 * s, 32 * s, 8.2 * s)
-  c.strokeStyle = 'rgba(255, 204, 138, 0.62)'
-  c.lineWidth = Math.max(0.8, 1.0 * s)
-  c.beginPath()
-  c.moveTo(-12.8 * s, -0.6 * s)
-  c.quadraticCurveTo(0, 5.0 * s, 12.8 * s, -0.6 * s)
-  c.stroke()
-  c.restore()
-
-  // Crisp backlit rim on the sun-facing side of the hull
-  hullPath()
-  c.strokeStyle = sunSide < 0 ? 'rgba(255, 226, 168, 0.82)' : 'rgba(214, 118, 94, 0.42)'
-  c.lineWidth = Math.max(0.8, 1.05 * s)
-  c.stroke()
-
-  // Tapered shoulder collar joining hull to the lattice mast
-  const collarGrad = c.createLinearGradient(litX, -20 * s, darkX, -18 * s)
-  collarGrad.addColorStop(0, '#f8b178')
-  collarGrad.addColorStop(0.45, '#c84742')
-  collarGrad.addColorStop(1, '#4c1f34')
-  c.fillStyle = collarGrad
-  c.beginPath()
-  c.moveTo(-9.6 * s, -17.4 * s)
-  c.lineTo(-5.8 * s, -22.5 * s)
-  c.lineTo(5.8 * s, -22.5 * s)
-  c.lineTo(9.6 * s, -17.4 * s)
-  c.closePath()
-  c.fill()
-  c.strokeStyle = 'rgba(255, 214, 156, 0.42)'
-  c.lineWidth = Math.max(0.6, 0.75 * s)
-  c.stroke()
-
-  // Red-and-white banded tapered tower with metal clamps
-  const towerSegments: [number, number, string, string][] = [
-    [-22.5, -28.4, '#fff1dc', '#8a6270'],
-    [-28.4, -34.3, '#f06a52', '#4b1d34'],
-    [-34.3, -40.2, '#fff1dc', '#8a6270'],
-    [-40.2, -45.0, '#d94b44', '#431b30'],
-  ]
-  for (const [y0, y1, litCol, darkCol] of towerSegments) {
-    const w0 = 5.8 + ((y0 + 22.5) / 22.5) * 2.5
-    const w1 = 5.8 + ((y1 + 22.5) / 22.5) * 2.5
-    const segGrad = c.createLinearGradient(sunSide * w0 * s, 0, -sunSide * w0 * s, 0)
-    segGrad.addColorStop(0, litCol)
-    segGrad.addColorStop(0.52, litCol)
-    segGrad.addColorStop(1, darkCol)
-    c.fillStyle = segGrad
+  for (let i = 0; i < 7; i++) {
+    const f = i / 6
+    const sx = 12 + f * 48
+    const sy = -22.5 - f * 5.2 + Math.sin(t * 1.4 + f * 5.5) * (0.9 + f * 1.8)
+    const sr = 1.6 + f * 4.8
+    c.fillStyle = `rgba(232, 188, 178, ${((1 - f) * 0.14).toFixed(3)})`
     c.beginPath()
-    c.moveTo(-w0 * s, y0 * s)
-    c.lineTo(w0 * s, y0 * s)
-    c.lineTo(w1 * s, y1 * s)
-    c.lineTo(-w1 * s, y1 * s)
-    c.closePath()
+    c.ellipse(sx, sy, sr * 1.6, sr * 0.75, -0.06, 0, Math.PI * 2)
     c.fill()
-    c.strokeStyle = 'rgba(46, 20, 38, 0.52)'
-    c.lineWidth = Math.max(0.5, 0.65 * s)
-    c.beginPath()
-    c.moveTo(-w0 * s, y0 * s)
-    c.lineTo(w0 * s, y0 * s)
-    c.stroke()
   }
-  // Sun-facing metallic rim light running up the tower
-  c.strokeStyle = `rgba(255, 224, 170, ${0.55 + flash * 0.25})`
-  c.lineWidth = Math.max(0.7, 0.9 * s)
-  c.beginPath()
-  c.moveTo(sunSide * 5.7 * s, -22.5 * s)
-  c.lineTo(sunSide * 3.3 * s, -45 * s)
-  c.stroke()
-
-  // Diagonal lattice bracing & small identification plate
-  c.strokeStyle = 'rgba(52, 24, 44, 0.62)'
-  c.lineWidth = Math.max(0.6, 0.8 * s)
-  c.beginPath()
-  c.moveTo(-8.5 * s, -18 * s)
-  c.lineTo(-4.9 * s, -30 * s)
-  c.moveTo(8.5 * s, -18 * s)
-  c.lineTo(4.9 * s, -30 * s)
-  c.stroke()
-  c.fillStyle = 'rgba(246, 232, 210, 0.8)'
-  c.fillRect(-3.2 * s, -32.8 * s, 6.4 * s, 3.6 * s)
-  c.fillStyle = 'rgba(62, 30, 48, 0.7)'
-  c.fillRect(-2.2 * s, -31.7 * s, 4.4 * s, 0.7 * s)
-  c.fillRect(-1.7 * s, -30.4 * s, 3.4 * s, 0.6 * s)
-
-  // Tilted solar panel + radar reflector on the shaded flank
-  const panelSide = -sunSide
-  c.save()
-  c.translate(panelSide * 6.4 * s, -34.6 * s)
-  c.rotate(panelSide * 0.42)
-  const panelGrad = c.createLinearGradient(0, -6 * s, 0, 3 * s)
-  panelGrad.addColorStop(0, '#5a5578')
-  panelGrad.addColorStop(0.5, '#28304f')
-  panelGrad.addColorStop(1, '#16203a')
-  c.fillStyle = panelGrad
-  c.fillRect(-3.6 * s, -6 * s, 7.2 * s, 9 * s)
-  c.strokeStyle = 'rgba(214, 224, 248, 0.55)'
-  c.lineWidth = Math.max(0.5, 0.6 * s)
-  c.strokeRect(-3.6 * s, -6 * s, 7.2 * s, 9 * s)
-  c.beginPath()
-  c.moveTo(-3.6 * s, -3 * s)
-  c.lineTo(3.6 * s, -3 * s)
-  c.moveTo(-3.6 * s, 0)
-  c.lineTo(3.6 * s, 0)
-  c.moveTo(0, -6 * s)
-  c.lineTo(0, 3 * s)
-  c.stroke()
   c.restore()
 
-  // Top service platform with guard posts
-  c.fillStyle = '#4b2338'
+  // -------------------------------------------------------------------------
+  // 3. Masts, radar crossbars, satcom domes & swept twin-tone funnel
+  // -------------------------------------------------------------------------
+  // Foremast & bow jackstaff
+  c.strokeStyle = 'rgba(218, 200, 206, 0.72)'
+  c.lineWidth = 0.65
   c.beginPath()
-  c.ellipse(0, -44.8 * s, 6.4 * s, 1.7 * s, 0, 0, Math.PI * 2)
+  c.moveTo(-43.5, -6.2)
+  c.lineTo(-44.8, -11.8)
+  // Main radar mast above bridge
+  c.moveTo(-16.5, -15.8)
+  c.lineTo(-14.2, -25.2)
+  c.moveTo(-17.8, -22.2)
+  c.lineTo(-12.2, -22.2)
+  c.moveTo(-16.8, -24.0)
+  c.lineTo(-13.2, -24.0)
+  // Aft communications mast
+  c.moveTo(24.5, -14.2)
+  c.lineTo(25.8, -20.5)
+  c.stroke()
+
+  // Twin white maritime Satcom radomes + midship glass sky-dome atrium
+  c.fillStyle = '#ead9d8'
+  c.beginPath()
+  c.arc(-6.5, -16.6, 1.55, 0, Math.PI * 2)
+  c.arc(-1.8, -16.5, 1.35, 0, Math.PI * 2)
   c.fill()
-  c.strokeStyle = 'rgba(255, 208, 152, 0.62)'
-  c.lineWidth = Math.max(0.6, 0.75 * s)
-  c.stroke()
-  c.strokeStyle = 'rgba(236, 198, 166, 0.66)'
+  const domeGrad = c.createLinearGradient(-11, -17.8, -1, -15.2)
+  domeGrad.addColorStop(0, 'rgba(255, 224, 170, 0.85)')
+  domeGrad.addColorStop(0.55, 'rgba(130, 168, 210, 0.65)')
+  domeGrad.addColorStop(1, 'rgba(42, 48, 82, 0.75)')
+  c.fillStyle = domeGrad
   c.beginPath()
-  for (const gx of [-5.2, -2.6, 0, 2.6, 5.2]) {
-    c.moveTo(gx * s, -44.8 * s)
-    c.lineTo(gx * s * 0.9, -48.2 * s)
-  }
-  c.moveTo(-5.2 * s, -48.2 * s)
-  c.lineTo(5.2 * s, -48.2 * s)
-  c.stroke()
+  c.ellipse(-10.5, -15.2, 5.0, 2.2, 0, Math.PI, Math.PI * 2)
+  c.fill()
 
-  // Flashing amber beacon lantern with glass housing and warm halo
-  c.fillStyle = '#2e182c'
-  c.fillRect(-2.9 * s, -48.6 * s, 5.8 * s, 1.5 * s)
-  const lampGrad = c.createLinearGradient(-2.2 * s, -54 * s, 2.2 * s, -48.6 * s)
-  lampGrad.addColorStop(0, `rgba(255, 244, 198, ${0.72 + flash * 0.28})`)
-  lampGrad.addColorStop(0.55, `rgba(255, 184, 92, ${0.66 + flash * 0.34})`)
-  lampGrad.addColorStop(1, 'rgba(216, 104, 58, 0.72)')
-  c.fillStyle = lampGrad
-  c.fillRect(-2.3 * s, -54 * s, 4.6 * s, 5.4 * s)
-  c.strokeStyle = 'rgba(255, 232, 182, 0.78)'
-  c.lineWidth = Math.max(0.5, 0.65 * s)
-  c.strokeRect(-2.3 * s, -54 * s, 4.6 * s, 5.4 * s)
-
-  // Conical weather cap, antenna mast and tip bead
-  c.fillStyle = '#57243a'
+  // Secondary aft funnel (adds classic ocean-liner silhouette depth)
+  c.fillStyle = '#22335c'
   c.beginPath()
-  c.moveTo(-3.4 * s, -54 * s)
-  c.lineTo(0, -57 * s)
-  c.lineTo(3.4 * s, -54 * s)
+  c.moveTo(16.2, -14.2)
+  c.lineTo(18.6, -19.8)
+  c.lineTo(22.8, -19.4)
+  c.lineTo(23.2, -14.2)
   c.closePath()
   c.fill()
-  c.strokeStyle = 'rgba(255, 206, 150, 0.55)'
-  c.stroke()
-  c.strokeStyle = '#d8c4b4'
-  c.lineWidth = Math.max(0.6, 0.8 * s)
+  c.fillStyle = '#e89658'
+  c.fillRect(17.6, -17.4, 5.2, 1.1)
+
+  // Swept main funnel (classic navy-blue & sunset-gold livery stripe + black soot cap)
+  const funnelGrad = c.createLinearGradient(2, -16, 14, -22)
+  funnelGrad.addColorStop(0, '#ffd49c')
+  funnelGrad.addColorStop(0.28, '#28406e')
+  funnelGrad.addColorStop(1, '#1a2342')
+  c.fillStyle = funnelGrad
   c.beginPath()
-  c.moveTo(0, -57 * s)
-  c.lineTo(0, -63.5 * s)
-  c.stroke()
-  c.fillStyle = '#ff9d72'
+  c.moveTo(3.5, -14.6)
+  c.lineTo(7.4, -23.0)
+  c.lineTo(13.8, -22.4)
+  c.lineTo(14.5, -14.6)
+  c.closePath()
+  c.fill()
+  // Golden funnel band & dark top exhaust cap
+  c.fillStyle = '#f4a261'
   c.beginPath()
-  c.arc(0, -63.8 * s, Math.max(0.8, 1.15 * s), 0, Math.PI * 2)
+  c.moveTo(5.6, -19.2)
+  c.lineTo(14.1, -18.8)
+  c.lineTo(14.3, -17.3)
+  c.lineTo(4.9, -17.7)
+  c.closePath()
+  c.fill()
+  c.fillStyle = '#181426'
+  c.beginPath()
+  c.moveTo(7.0, -22.0)
+  c.lineTo(7.4, -23.2)
+  c.lineTo(13.8, -22.6)
+  c.lineTo(13.9, -21.4)
+  c.closePath()
   c.fill()
 
-  // Additive beacon bloom + broken light streak on the water below
+  // -------------------------------------------------------------------------
+  // 4. Multi-tiered white superstructure decks, bridge wings & warm cabin decks
+  // -------------------------------------------------------------------------
+  const superGrad = c.createLinearGradient(-34, -15, 38, -6)
+  superGrad.addColorStop(0, '#ffe3be') // sunlit warm bow face
+  superGrad.addColorStop(0.22, '#f2dde0')
+  superGrad.addColorStop(0.68, '#b69fb2')
+  superGrad.addColorStop(1, '#6c5a74') // shaded aft twilight side
+
+  // Tier 1 (Main promenade deck)
+  c.fillStyle = superGrad
+  c.beginPath()
+  c.moveTo(-34.5, -6.2)
+  c.lineTo(-30.5, -9.6)
+  c.lineTo(35.5, -9.6)
+  c.lineTo(38.0, -6.2)
+  c.closePath()
+  c.fill()
+
+  // Tier 2 (Balcony cabin deck)
+  c.beginPath()
+  c.moveTo(-28.5, -9.6)
+  c.lineTo(-24.8, -12.6)
+  c.lineTo(32.5, -12.6)
+  c.lineTo(34.5, -9.6)
+  c.closePath()
+  c.fill()
+
+  // Tier 3 (Upper lido & bridge deck)
+  c.beginPath()
+  c.moveTo(-24.0, -12.6)
+  c.lineTo(-20.8, -15.4)
+  c.lineTo(27.5, -15.4)
+  c.lineTo(29.8, -12.6)
+  c.closePath()
+  c.fill()
+
+  // Navigation bridge forward wrap-around dark glass windows
+  c.fillStyle = '#1b223c'
+  c.beginPath()
+  c.moveTo(-23.2, -13.1)
+  c.lineTo(-21.4, -14.7)
+  c.lineTo(-15.5, -14.7)
+  c.lineTo(-15.5, -13.1)
+  c.closePath()
+  c.fill()
+  c.fillStyle = 'rgba(255, 214, 150, 0.45)'
+  c.fillRect(-22.4, -14.4, 2.2, 1.0)
+
+  // Recessed deck shadow lines & rows of warm glowing balcony/cabin lights
+  for (const [dy, x0, x1, step] of [
+    [-7.8, -29, 34, 3.0],
+    [-10.9, -23, 30, 3.2],
+    [-13.8, -14, 25, 3.4],
+  ] as const) {
+    c.fillStyle = 'rgba(28, 22, 42, 0.55)'
+    c.fillRect(x0, dy - 0.55, x1 - x0, 1.15)
+    for (let wx = x0 + 1; wx < x1 - 1; wx += step) {
+      if (Math.sin(wx * 1.9 + dy * 3.1) > -0.45) {
+        c.fillStyle = 'rgba(255, 220, 146, 0.92)'
+        c.fillRect(wx, dy - 0.4, 1.45, 0.85)
+      }
+    }
+  }
+
+  // Row of tiny orange-white lifeboats tucked along the promenade deck
+  c.fillStyle = '#e88b5a'
+  for (let i = 0; i < 6; i++) {
+    c.beginPath()
+    c.roundRect(-16 + i * 7.2, -7.2, 4.4, 1.35, 0.5)
+    c.fill()
+  }
+
+  // -------------------------------------------------------------------------
+  // 5. Sleek deep-navy steel hull, crimson boot-topping & bow wave
+  // -------------------------------------------------------------------------
+  const hullGrad = c.createLinearGradient(-48, -6, 46, 0)
+  hullGrad.addColorStop(0, '#c87c68') // sunlit bow rim
+  hullGrad.addColorStop(0.14, '#2a3558')
+  hullGrad.addColorStop(0.65, '#1a203b')
+  hullGrad.addColorStop(1, '#121226')
+  c.fillStyle = hullGrad
+  c.beginPath()
+  c.moveTo(-48.5, -6.8) // flared clipper bow
+  c.quadraticCurveTo(-45.5, -2.5, -43.2, 0.4) // bow waterline
+  c.lineTo(41.5, 0.4) // stern waterline
+  c.quadraticCurveTo(44.2, -2.4, 43.4, -6.2) // raked cruiser stern
+  c.lineTo(35.0, -6.2)
+  c.lineTo(-34.5, -6.2)
+  c.quadraticCurveTo(-41.5, -6.2, -48.5, -6.8)
+  c.closePath()
+  c.fill()
+
+  // Dark crimson antifouling boot-topping stripe at the waterline
+  c.fillStyle = '#6c222e'
+  c.fillRect(-43.0, -1.0, 84.4, 1.4)
+
+  // Golden sunset glint along the upper sheerline & flared bow edge
+  c.strokeStyle = 'rgba(255, 220, 158, 0.72)'
+  c.lineWidth = 0.75
+  c.beginPath()
+  c.moveTo(-48.2, -6.6)
+  c.quadraticCurveTo(-41.5, -6.1, -34.5, -6.1)
+  c.lineTo(14, -6.1)
+  c.stroke()
+  c.beginPath()
+  c.moveTo(-48.4, -6.6)
+  c.quadraticCurveTo(-45.5, -2.5, -43.2, 0.2)
+  c.stroke()
+
+  // Crisp white bow wave spray where the bow slices the horizon swell
   c.save()
   c.globalCompositeOperation = 'lighter'
-  c.globalAlpha = 1
-  const haloR = (17 + flash * 30) * s
-  const halo = c.createRadialGradient(0, -51.4 * s, 0.5 * s, 0, -51.4 * s, haloR)
-  halo.addColorStop(0, `rgba(255, 246, 208, ${0.42 + flash * 0.55})`)
-  halo.addColorStop(0.28, `rgba(255, 186, 96, ${0.18 + flash * 0.44})`)
-  halo.addColorStop(1, 'rgba(255, 140, 70, 0)')
-  c.fillStyle = halo
+  const bowPulse = 0.75 + 0.25 * Math.sin(t * 2.9)
+  c.strokeStyle = `rgba(255, 238, 206, ${(0.58 * bowPulse).toFixed(2)})`
+  c.lineWidth = 1.05
   c.beginPath()
-  c.arc(0, -51.4 * s, haloR, 0, Math.PI * 2)
-  c.fill()
+  c.moveTo(-44.8, 0.4)
+  c.quadraticCurveTo(-42.5, -1.1 * bowPulse, -36.5, 0.6)
+  c.stroke()
 
-  // Broken golden beacon shimmer on the water (always faint, brightens on flash)
-  for (let i = 0; i < 5; i++) {
-    const ry = (7 + i * 4.4) * s
-    const rw = (4.5 + i * 2.2) * s * (0.8 + 0.2 * Math.sin(t * 4.0 + i))
-    const wx = Math.sin(t * 2.8 + i * 1.7) * 2.2 * s
-    c.globalAlpha = (0.10 + flash * 0.46) * (1 - i * 0.15)
-    c.fillStyle = '#ffd492'
-    c.fillRect(wx - rw * 0.5, ry, rw, Math.max(0.8, 1.15 * s))
-  }
-  if (flash > 0.02) {
-    // Four-point lens sparkle at peak flash
-    c.globalAlpha = flash * 0.78
-    c.strokeStyle = '#fff4d0'
-    c.lineWidth = Math.max(0.7, 0.9 * s)
-    const sp = (5 + flash * 9) * s
-    c.beginPath()
-    c.moveTo(-sp, -51.4 * s)
-    c.lineTo(sp, -51.4 * s)
-    c.moveTo(0, -51.4 * s - sp * 1.15)
-    c.lineTo(0, -51.4 * s + sp * 1.15)
-    c.stroke()
-  }
+  // Subtle navigation lights: masthead white, bow green/red star glint, stern white
+  stampGlow(c, spWhite, -14.2, -25.2, 3.6, 0.78)
+  stampGlow(c, spAmber, -44.8, -11.8, 2.8, 0.62)
+  c.fillStyle = 'rgba(255, 76, 76, 0.92)'
+  c.beginPath()
+  c.arc(-22.5, -13.6, 0.7, 0, Math.PI * 2)
+  c.fill()
+  c.restore()
+
+  // Soft twilight atmospheric haze wrapping the distant horizon ship
+  c.save()
+  c.globalCompositeOperation = 'lighter'
+  const shipHaze = c.createRadialGradient(-18, -6, 4, 0, -6, 56)
+  shipHaze.addColorStop(0, 'rgba(255, 206, 146, 0.14)')
+  shipHaze.addColorStop(0.6, 'rgba(235, 174, 148, 0.05)')
+  shipHaze.addColorStop(1, 'rgba(235, 174, 148, 0)')
+  c.fillStyle = shipHaze
+  c.beginPath()
+  c.ellipse(-4, -6, 58, 18, 0, 0, Math.PI * 2)
+  c.fill()
   c.restore()
 
   c.restore()
@@ -3439,53 +4152,35 @@ function renderJourneyLive(c: CanvasRenderingContext2D, w: number, h: number, t:
   }
   c.restore()
 
-  // Sunset sailboat cruising across the golden ocean reflection
-  const boatProgress = ((0.44 + t * 0.0055) % 0.44) + 0.28 // gently loops across 0.28..0.72 of panorama
-  const baseBoatX = boatProgress * sceneW - offsetX + px * 0.35
-  const baseBoatY = horizonY + (h - horizonY) * 0.23 + py * 0.2
-  const boatPush = 1 + warpCurve * 0.65
-  const boatX = sunX + (baseBoatX - sunX) * boatPush
-  const boatY = vanishY + (baseBoatY - vanishY) * boatPush
-  const boatScale = Math.max(0.75, minDim / 520) * (1 + warpCurve * 0.55)
-
-  // Perturb real-time 2D wave-equation ocean at the sailboat's bow & stern wake!
-  if (!isMobileDevice() && boatX > 10 && boatX < w - 10 && h > horizonY + 12) {
-    ensureWaterPhysics()
-    const gx = (boatX / w) * RIPPLE_W
-    const gy = Math.max(2, Math.min(RIPPLE_H - 3, ((boatY - horizonY) / (h - horizonY)) * RIPPLE_H))
-    dropWaterRipple(gx - 2.5, gy + 0.5, 115, 1)
-    dropWaterRipple(gx + 2.2, gy, 90, 1)
-  }
   stepAndDrawWaterPhysics(c, w, h, horizonY, t, 'journey')
 
-  if (boatX > -120 && boatX < w + 120) {
-    drawSunsetSailboat(c, boatX, boatY, boatScale, t)
+  // Farther-horizon ocean liner cruising slowly across the distant sea (beyond the lighthouse)
+  const shipProgress = 0.72 - ((t * 0.0024) % 0.34)
+  const baseShipX = shipProgress * sceneW - offsetX + px * 0.12
+  const baseShipY = horizonY + (h - horizonY) * 0.01 + py * 0.07
+  const shipPush = 1 + warpCurve * 0.34
+  const shipX = sunX + (baseShipX - sunX) * shipPush
+  const shipY = vanishY + (baseShipY - vanishY) * shipPush
+  const shipScale = Math.max(0.44, minDim / 780) * (1 + warpCurve * 0.32)
+  if (shipX > -180 && shipX < w + 180) {
+    c.save()
+    c.globalAlpha = 0.88
+    drawDistantOceanLiner(c, shipX, shipY, shipScale, t)
+    c.restore()
   }
 
-  // Foreground navigation buoy bobbing in the warm swell, with flashing beacon
-  const buoyBaseX = w * 0.78 + px * 0.45
-  const buoyBaseY = horizonY + (h - horizonY) * 0.54 + py * 0.25
-  const buoyPush = 1 + warpCurve * 0.65
-  const buoyX = sunX + (buoyBaseX - sunX) * buoyPush
-  const buoyY = vanishY + (buoyBaseY - vanishY) * buoyPush
-  const buoyScale = Math.max(0.72, minDim / 520) * (1 + warpCurve * 0.55)
-  if (buoyX > -80 && buoyX < w + 80) {
-    drawSunsetBuoy(c, buoyX, buoyY, buoyScale, t, buoyX < sunX ? 1 : -1)
+  // Mid-foreground coastal headland lighthouse standing closer than the horizon ship
+  const baseLhX = sceneW * 0.29 - offsetX + px * 0.32
+  const baseLhY = horizonY + (h - horizonY) * 0.14 + py * 0.20
+  const lhPush = 1 + warpCurve * 0.56
+  const lhX = sunX + (baseLhX - sunX) * lhPush
+  const lhY = vanishY + (baseLhY - vanishY) * lhPush
+  const lhScale = Math.max(0.64, minDim / 520) * (1 + warpCurve * 0.48)
+  if (lhX > -160 && lhX < w + 160) {
+    drawDistantLighthouse(c, lhX, lhY, lhScale, t, lhX < sunX ? 1 : -1)
   }
 
-  for (let i = 0; i < balloons.length; i++) {
-    const b = balloons[i]!
-    const baseBx = (((b.x + t * b.speedX * (0.75 + energy * 0.35)) % 1.24) - 0.12) * sceneW - offsetX + px * b.scale * 0.5
-    const baseBy = b.y * h + Math.sin(t * 0.65 + b.bobPhase) * 9 * b.scale + py * b.scale * 0.45
-    // Push balloons radially outward & scale up as the camera rushes forward past them
-    const push = 1 + warpCurve * 0.72 * b.scale
-    const bx = sunX + (baseBx - sunX) * push
-    const by = vanishY + (baseBy - vanishY) * push
-    if (bx < -120 || bx > w + 120) continue
-    const r = Math.max(11, minDim * 0.064 * b.scale * (1 + warpCurve * 0.48 * b.scale))
-    const burner = Math.min(1, Math.max(0, Math.sin(t * 1.1 + b.bobPhase * 2) - 0.35) / 0.65 + warpProgress * 0.55)
-    drawRealisticBalloon(c, bx, by, r, b.palette, burner, bx < sunX ? 1 : -1)
-  }
+  drawJourneyAirlinerFlyby(c, w, h, sunX, vanishY, minDim, t, offsetX, px, py, warpCurve)
 
   // Floating golden dusk motes catching the warm sea breeze
   c.save()
@@ -4094,42 +4789,34 @@ function renderGalleryWebGLOverlay(
       c.restore()
     }
 
-    // Sunset sailboat gliding on the GPU shimmering ocean
-    const boatProgress = ((0.44 + t * 0.0055) % 0.44) + 0.28
-    const baseBoatX = boatProgress * sceneW - offsetX + px * 0.35
-    const baseBoatY = horizonY + (h - horizonY) * 0.23 + py * 0.2
-    const boatPush = 1 + warpCurve * 0.65
-    const boatX = sunX + (baseBoatX - sunX) * boatPush
-    const boatY = vanishY + (baseBoatY - vanishY) * boatPush
-    const boatScale = Math.max(0.75, minDim / 520) * (1 + warpCurve * 0.55)
-    if (boatX > -120 && boatX < w + 120) {
-      drawSunsetSailboat(c, boatX, boatY, boatScale, t)
+    // Farther-horizon ocean liner cruising slowly across the distant sea (beyond the lighthouse)
+    const shipProgress = 0.72 - ((t * 0.0024) % 0.34)
+    const baseShipX = shipProgress * sceneW - offsetX + px * 0.12
+    const baseShipY = horizonY + (h - horizonY) * 0.01 + py * 0.07
+    const shipPush = 1 + warpCurve * 0.34
+    const shipX = sunX + (baseShipX - sunX) * shipPush
+    const shipY = vanishY + (baseShipY - vanishY) * shipPush
+    const shipScale = Math.max(0.44, minDim / 780) * (1 + warpCurve * 0.32)
+    if (shipX > -180 && shipX < w + 180) {
+      c.save()
+      c.globalAlpha = 0.88
+      drawDistantOceanLiner(c, shipX, shipY, shipScale, t)
+      c.restore()
     }
 
-    // Foreground navigation buoy bobbing on the GPU-shimmering ocean
-    const buoyBaseX = w * 0.78 + px * 0.45
-    const buoyBaseY = horizonY + (h - horizonY) * 0.54 + py * 0.25
-    const buoyPush = 1 + warpCurve * 0.65
-    const buoyX = sunX + (buoyBaseX - sunX) * buoyPush
-    const buoyY = vanishY + (buoyBaseY - vanishY) * buoyPush
-    const buoyScale = Math.max(0.72, minDim / 520) * (1 + warpCurve * 0.55)
-    if (buoyX > -80 && buoyX < w + 80) {
-      drawSunsetBuoy(c, buoyX, buoyY, buoyScale, t, buoyX < sunX ? 1 : -1)
+    // Mid-foreground coastal headland lighthouse standing closer than the horizon ship
+    const baseLhX = sceneW * 0.29 - offsetX + px * 0.32
+    const baseLhY = horizonY + (h - horizonY) * 0.14 + py * 0.20
+    const lhPush = 1 + warpCurve * 0.56
+    const lhX = sunX + (baseLhX - sunX) * lhPush
+    const lhY = vanishY + (baseLhY - vanishY) * lhPush
+    const lhScale = Math.max(0.64, minDim / 520) * (1 + warpCurve * 0.48)
+    if (lhX > -160 && lhX < w + 160) {
+      drawDistantLighthouse(c, lhX, lhY, lhScale, t, lhX < sunX ? 1 : -1)
     }
 
-    // Hot-air balloons drifting & rushing past during click warp
-    for (let i = 0; i < balloons.length; i++) {
-      const b = balloons[i]!
-      const baseBx = (((b.x + t * b.speedX * (0.75 + energy * 0.35)) % 1.24) - 0.12) * sceneW - offsetX + px * b.scale * 0.5
-      const baseBy = b.y * h + Math.sin(t * 0.65 + b.bobPhase) * 9 * b.scale + py * b.scale * 0.45
-      const push = 1 + warpCurve * 0.72 * b.scale
-      const bx = sunX + (baseBx - sunX) * push
-      const by = vanishY + (baseBy - vanishY) * push
-      if (bx < -120 || bx > w + 120) continue
-      const r = Math.max(11, minDim * 0.064 * b.scale * (1 + warpCurve * 0.48 * b.scale))
-      const burner = Math.min(1, Math.max(0, Math.sin(t * 1.1 + b.bobPhase * 2) - 0.35) / 0.65 + warpProgress * 0.55)
-      drawRealisticBalloon(c, bx, by, r, b.palette, burner, bx < sunX ? 1 : -1)
-    }
+    // Widebody airliner gliding gracefully across the golden twilight sky
+    drawJourneyAirlinerFlyby(c, w, h, sunX, vanishY, minDim, t, offsetX, px, py, warpCurve)
 
     // Silhouette gulls gliding across the twilight sky
     c.save()

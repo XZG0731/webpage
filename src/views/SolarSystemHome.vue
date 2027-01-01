@@ -57,6 +57,7 @@ const speedId = ref('10d')
 const focusInner = ref(false)
 const paused = ref(false)
 const zoom = ref(1)
+const detailZoom = ref(1)
 const viewAngle = ref(-0.32)
 const viewTilt = ref(0.56)
 const hoveredId = ref<string | null>(null)
@@ -104,6 +105,7 @@ function selectBody(id: string | null, origin?: { sx: number; sy: number; r: num
   }
   selectedId.value = id
   hoveredId.value = null
+  detailZoom.value = 1
   emit('planet-change', id)
 }
 
@@ -130,6 +132,16 @@ function resetToNow() {
 
 function adjustZoom(delta: number) {
   zoom.value = Math.max(0.62, Math.min(2.1, zoom.value + delta))
+}
+
+function adjustDetailZoom(delta: number) {
+  detailZoom.value = Math.max(0.72, Math.min(1.85, detailZoom.value + delta))
+}
+
+function resetDetailView() {
+  detailZoom.value = 1
+  detailLightAngle = -2.45
+  paused.value = false
 }
 
 function handleKeydown(event: KeyboardEvent) {
@@ -646,7 +658,7 @@ function drawPlanetBody(
   c.restore()
 
   // Rear half of planetary rings
-  if (body.rings) drawRings(c, body, x, y, r, 'rear')
+  if (body.rings) drawRings(c, body, x, y, r, 'rear', lightAngle, detailed)
 
   c.save()
   c.translate(x, y)
@@ -679,8 +691,8 @@ function drawPlanetBody(
     const shift = Math.cos(lightAngle - body.rings.tilt) * r * 0.12
     const shadow = c.createLinearGradient(0, -r * 0.44 + shift, 0, r * 0.08 + shift)
     shadow.addColorStop(0, 'rgba(4, 6, 18, 0)')
-    shadow.addColorStop(0.45, 'rgba(4, 6, 18, 0.46)')
-    shadow.addColorStop(0.62, 'rgba(4, 6, 18, 0.28)')
+    shadow.addColorStop(0.45, 'rgba(4, 6, 18, 0.50)')
+    shadow.addColorStop(0.62, 'rgba(4, 6, 18, 0.30)')
     shadow.addColorStop(1, 'rgba(4, 6, 18, 0)')
     c.fillStyle = shadow
     c.fillRect(-r * 1.2, -r * 0.44 + shift, r * 2.4, r * 0.52)
@@ -689,7 +701,7 @@ function drawPlanetBody(
   c.restore()
 
   // Front half of planetary rings
-  if (body.rings) drawRings(c, body, x, y, r, 'front')
+  if (body.rings) drawRings(c, body, x, y, r, 'front', lightAngle, detailed)
 }
 
 function drawRings(
@@ -699,6 +711,8 @@ function drawRings(
   y: number,
   r: number,
   half: 'rear' | 'front',
+  lightAngle = -2.45,
+  detailed = false,
 ) {
   const rings = body.rings
   if (!rings) return
@@ -713,26 +727,30 @@ function drawRings(
   const outer = rings.outer * r
   const span = outer - inner
 
-  // Continuous radial ring sheet with Cassini / Encke divisions
+  // Continuous radial ring sheet with C-ring veil, B-ring density, Cassini & Encke divisions
   const sheet = c.createRadialGradient(0, 0, inner, 0, 0, outer)
   if (isSaturn) {
-    sheet.addColorStop(0, 'rgba(150, 130, 98, 0.05)')
-    sheet.addColorStop(0.15, 'rgba(226, 204, 162, 0.30)')
-    sheet.addColorStop(0.46, 'rgba(250, 234, 196, 0.58)')
-    sheet.addColorStop(0.60, 'rgba(214, 194, 154, 0.22)')
-    sheet.addColorStop(0.615, 'rgba(0, 0, 0, 0)')
-    sheet.addColorStop(0.67, 'rgba(218, 200, 166, 0.36)')
-    sheet.addColorStop(0.92, 'rgba(198, 182, 152, 0.30)')
-    sheet.addColorStop(0.935, 'rgba(0, 0, 0, 0)')
-    sheet.addColorStop(0.96, 'rgba(188, 172, 146, 0.22)')
+    sheet.addColorStop(0, 'rgba(130, 114, 92, 0.03)')
+    sheet.addColorStop(0.12, 'rgba(176, 156, 124, 0.16)')
+    sheet.addColorStop(0.20, 'rgba(226, 204, 162, 0.36)')
+    sheet.addColorStop(0.46, 'rgba(252, 238, 202, 0.64)')
+    sheet.addColorStop(0.59, 'rgba(222, 200, 162, 0.32)')
+    sheet.addColorStop(0.605, 'rgba(0, 0, 0, 0)')
+    sheet.addColorStop(0.665, 'rgba(0, 0, 0, 0)')
+    sheet.addColorStop(0.68, 'rgba(220, 202, 168, 0.42)')
+    sheet.addColorStop(0.91, 'rgba(202, 186, 156, 0.34)')
+    sheet.addColorStop(0.928, 'rgba(0, 0, 0, 0)')
+    sheet.addColorStop(0.945, 'rgba(192, 176, 150, 0.26)')
+    sheet.addColorStop(0.985, 'rgba(210, 194, 168, 0.14)')
     sheet.addColorStop(1, 'rgba(120, 110, 95, 0)')
   } else {
     sheet.addColorStop(0, 'rgba(140, 200, 215, 0.04)')
-    sheet.addColorStop(0.4, 'rgba(176, 224, 232, 0.24)')
-    sheet.addColorStop(0.7, 'rgba(150, 205, 220, 0.18)')
+    sheet.addColorStop(0.32, 'rgba(182, 232, 238, 0.28)')
+    sheet.addColorStop(0.54, 'rgba(130, 190, 210, 0.06)')
+    sheet.addColorStop(0.72, 'rgba(168, 220, 234, 0.24)')
     sheet.addColorStop(1, 'rgba(120, 180, 200, 0)')
   }
-  c.globalAlpha = half === 'rear' ? 0.58 : 0.95
+  c.globalAlpha = half === 'rear' ? 0.62 : 0.96
   c.fillStyle = sheet
   c.beginPath()
   c.arc(0, 0, outer, start, end)
@@ -741,18 +759,37 @@ function drawRings(
   c.fill()
 
   // Fine concentric ringlets over the continuous sheet
-  const steps = isSaturn ? 38 : 14
+  const steps = isSaturn ? (detailed ? 64 : 36) : detailed ? 22 : 14
   for (let i = 0; i < steps; i++) {
     const f = i / (steps - 1)
-    if (isSaturn && ((f > 0.605 && f < 0.67) || (f > 0.93 && f < 0.95))) continue
+    if (isSaturn && ((f > 0.60 && f < 0.67) || (f > 0.924 && f < 0.946))) continue
     const rr = inner + span * f
-    const fine = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(i * 2.7 + 0.6), 1.4)
-    c.globalAlpha = (half === 'rear' ? 0.16 : 0.38) * fine
-    c.strokeStyle = isSaturn && i % 5 === 0 ? 'rgba(255, 246, 222, 0.72)' : rings.color
-    c.lineWidth = Math.max(0.4, r * (0.004 + (i % 6 === 0 ? 0.006 : 0)))
+    const fine = 0.30 + 0.70 * Math.pow(0.5 + 0.5 * Math.sin(i * 2.9 + 0.6) * Math.cos(i * 0.7), 1.35)
+    c.globalAlpha = (half === 'rear' ? 0.18 : 0.42) * fine
+    c.strokeStyle = isSaturn && i % 5 === 0 ? 'rgba(255, 248, 228, 0.78)' : rings.color
+    c.lineWidth = Math.max(0.35, r * (0.0032 + (i % 7 === 0 ? 0.0052 : 0)))
     c.beginPath()
     c.arc(0, 0, rr, start, end)
     c.stroke()
+  }
+
+  // Planet umbra shadow cast across the rear half of the rings in detail view
+  if (detailed && half === 'rear') {
+    c.save()
+    c.beginPath()
+    c.arc(0, 0, outer, start, end)
+    c.arc(0, 0, inner, end, start, true)
+    c.closePath()
+    c.clip()
+    const antiSunX = -Math.cos(lightAngle - rings.tilt) * outer * 0.52
+    const shadowGrad = c.createRadialGradient(antiSunX, -r * 0.85, r * 0.25, antiSunX, -r * 0.85, r * 1.48)
+    shadowGrad.addColorStop(0, 'rgba(2, 4, 14, 0.92)')
+    shadowGrad.addColorStop(0.55, 'rgba(2, 4, 14, 0.72)')
+    shadowGrad.addColorStop(1, 'rgba(2, 4, 14, 0)')
+    c.globalAlpha = 1
+    c.fillStyle = shadowGrad
+    c.fillRect(-outer, -outer, outer * 2, outer * 2)
+    c.restore()
   }
   c.restore()
 }
@@ -765,25 +802,69 @@ function drawMoons(
   r: number,
   t: number,
   detailed: boolean,
+  lightAngle = -2.45,
+  layer: 'rear' | 'front' | 'all' = 'all',
 ) {
   if (!body.moons) return
   for (let i = 0; i < body.moons.length; i++) {
     const moon = body.moons[i]!
-    const orbitR = r * (moon.orbit / (detailed ? 11 : 8))
+    const orbitR = r * (moon.orbit / (detailed ? 10.6 : 8))
     const a = t * (detailed ? 0.55 : 0.9) / Math.sqrt(moon.period) + i * 2.1
-    const mx = x + Math.cos(a) * orbitR
-    const my = y + Math.sin(a) * orbitR * (detailed ? 0.34 : 0.48)
-    if (detailed) {
-      c.strokeStyle = 'rgba(255,255,255,0.08)'
-      c.lineWidth = 0.7
+    const sinA = Math.sin(a)
+    const isRear = sinA < 0
+    if (detailed && layer === 'rear') {
+      c.save()
+      c.strokeStyle = 'rgba(200, 220, 255, 0.09)'
+      c.setLineDash([3, 5])
+      c.lineWidth = 0.75
       c.beginPath()
       c.ellipse(x, y, orbitR, orbitR * 0.34, 0, 0, Math.PI * 2)
       c.stroke()
+      c.restore()
     }
-    c.fillStyle = moon.color
-    c.beginPath()
-    c.arc(mx, my, Math.max(1, moon.radius * (detailed ? 1.5 : 0.7)), 0, Math.PI * 2)
-    c.fill()
+    if ((layer === 'rear' && !isRear) || (layer === 'front' && isRear)) continue
+
+    const mx = x + Math.cos(a) * orbitR
+    const my = y + sinA * orbitR * (detailed ? 0.34 : 0.48)
+    const depthScale = detailed ? 0.88 + 0.24 * (sinA * 0.5 + 0.5) : 1
+    const mr = Math.max(1.1, moon.radius * (detailed ? 1.85 * depthScale : 0.7))
+
+    if (detailed) {
+      c.save()
+      // Subtle outer glow
+      const glow = c.createRadialGradient(mx, my, mr * 0.4, mx, my, mr * 2.4)
+      glow.addColorStop(0, 'rgba(220, 232, 255, 0.22)')
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)')
+      c.fillStyle = glow
+      c.beginPath()
+      c.arc(mx, my, mr * 2.4, 0, Math.PI * 2)
+      c.fill()
+
+      // Shaded 3D mini-sphere lit by detailLightAngle
+      const lx = Math.cos(lightAngle) * mr * 0.48
+      const ly = Math.sin(lightAngle) * mr * 0.48
+      const shade = c.createRadialGradient(mx + lx, my + ly, mr * 0.12, mx, my, mr * 1.15)
+      shade.addColorStop(0, '#ffffff')
+      shade.addColorStop(0.28, moon.color)
+      shade.addColorStop(0.82, 'rgba(14, 18, 34, 0.92)')
+      shade.addColorStop(1, 'rgba(4, 6, 16, 0.98)')
+      c.fillStyle = shade
+      c.beginPath()
+      c.arc(mx, my, mr, 0, Math.PI * 2)
+      c.fill()
+
+      // Subtle moon label
+      c.font = '500 10px system-ui, -apple-system, sans-serif'
+      c.textAlign = 'center'
+      c.fillStyle = isRear ? 'rgba(196, 214, 245, 0.48)' : 'rgba(226, 238, 255, 0.78)'
+      c.fillText(moon.name, mx, my + mr + 12)
+      c.restore()
+    } else {
+      c.fillStyle = moon.color
+      c.beginPath()
+      c.arc(mx, my, mr, 0, Math.PI * 2)
+      c.fill()
+    }
   }
 }
 
@@ -1117,23 +1198,26 @@ function drawOverview(c: CanvasRenderingContext2D, w: number, h: number, t: numb
 function drawDetail(c: CanvasRenderingContext2D, w: number, h: number, t: number, body: SolarBody) {
   const isSun = body.id === 'sun'
   const cx = isNarrow.value ? w * 0.5 : w * 0.34
-  const cy = isNarrow.value ? h * 0.36 : h * 0.52
-  const r = Math.min(
-    isNarrow.value ? w * 0.27 : w * 0.2,
-    isNarrow.value ? h * 0.21 : h * 0.3,
+  const cy = isNarrow.value ? h * 0.36 : h * 0.50
+  const baseR = Math.min(
+    isNarrow.value ? w * 0.27 : w * 0.21,
+    isNarrow.value ? h * 0.21 : h * 0.31,
   )
+  const r = baseR * detailZoom.value
 
   // Faint orbital arc framing the planet
   c.save()
-  c.strokeStyle = 'rgba(184, 206, 255, 0.09)'
+  c.strokeStyle = 'rgba(184, 206, 255, 0.08)'
   c.lineWidth = 1
   c.beginPath()
   c.ellipse(cx, cy, r * 2.4, r * 0.75, -0.18, 0, Math.PI * 2)
   c.stroke()
   c.restore()
 
+  // Layer rear moons behind the planet, then planet + rings, then foreground moons in front
+  drawMoons(c, body, cx, cy, r, t, true, detailLightAngle, 'rear')
   drawPlanetBody(c, body, cx, cy, r, detailLightAngle, detailSpin, t, true)
-  drawMoons(c, body, cx, cy, r, t, true)
+  drawMoons(c, body, cx, cy, r, t, true, detailLightAngle, 'front')
 
   // Sun direction cue
   if (!isSun) {
@@ -1264,8 +1348,11 @@ function handlePointerUp(event: PointerEvent) {
 }
 
 function handleWheel(event: WheelEvent) {
-  if (selectedBody.value) return
   event.preventDefault()
+  if (selectedBody.value) {
+    adjustDetailZoom(event.deltaY < 0 ? 0.1 : -0.1)
+    return
+  }
   adjustZoom(event.deltaY < 0 ? 0.1 : -0.1)
 }
 
@@ -1413,6 +1500,34 @@ onBeforeUnmount(() => {
         </button>
       </nav>
     </section>
+    </Transition>
+
+    <!-- Planet detail stage HUD -->
+    <Transition name="solar-fade">
+    <div v-if="selectedBody" class="solar-detail-hud" aria-label="星球观察控制">
+      <button
+        type="button"
+        class="solar-icon-btn"
+        :title="paused ? '继续自转' : '暂停自转'"
+        @click="paused = !paused"
+      >
+        <Play v-if="paused" :size="13" aria-hidden="true" />
+        <Pause v-else :size="13" aria-hidden="true" />
+      </button>
+      <div class="solar-detail-hud__divider" />
+      <button type="button" class="solar-icon-btn" title="缩小星球" @click="adjustDetailZoom(-0.14)">
+        <ZoomOut :size="13" aria-hidden="true" />
+      </button>
+      <span class="solar-zoom-val">{{ Math.round(detailZoom * 100) }}%</span>
+      <button type="button" class="solar-icon-btn" title="放大细看表面" @click="adjustDetailZoom(0.14)">
+        <ZoomIn :size="13" aria-hidden="true" />
+      </button>
+      <div class="solar-detail-hud__divider" />
+      <button type="button" class="solar-icon-btn" title="重置光照与缩放" @click="resetDetailView">
+        <RotateCcw :size="13" aria-hidden="true" />
+      </button>
+      <span class="solar-detail-hud__hint">拖拽调光照 · 滚轮放大</span>
+    </div>
     </Transition>
 
     <!-- Planet detail panel -->
@@ -1914,6 +2029,36 @@ onBeforeUnmount(() => {
   margin-top: 0.26rem;
 }
 
+.solar-detail-hud {
+  position: absolute;
+  z-index: 4;
+  left: 34%;
+  bottom: 1.45rem;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.36rem;
+  padding: 0.42rem 0.78rem;
+  border-radius: 999px;
+  border: 1px solid rgba(176, 200, 248, 0.16);
+  background: rgba(8, 12, 28, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+.solar-detail-hud__divider {
+  width: 1px;
+  height: 14px;
+  margin: 0 0.15rem;
+  background: rgba(176, 200, 248, 0.16);
+}
+.solar-detail-hud__hint {
+  margin-left: 0.28rem;
+  font-size: 0.7rem;
+  color: rgba(188, 210, 244, 0.72);
+  white-space: nowrap;
+}
+
 .solar-detail__nav {
   display: flex;
   justify-content: space-between;
@@ -1993,6 +2138,9 @@ onBeforeUnmount(() => {
     width: auto;
     max-height: 50vh;
     padding: 1rem 1.1rem;
+  }
+  .solar-detail-hud {
+    display: none;
   }
   .solar-detail__head h2 {
     font-size: 1.35rem;

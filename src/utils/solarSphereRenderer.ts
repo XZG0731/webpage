@@ -124,145 +124,230 @@ vec2 sphereUV(vec3 s) {
 }
 
 float craterRelief(vec3 s) {
-  return (texture2D(u_craterMap, sphereUV(s)).r - 0.5) * u_hasCraters * 0.55;
+  return (texture2D(u_craterMap, sphereUV(s)).r - 0.5) * u_hasCraters * 0.62;
 }
 
 // Returns rgb = albedo, a = height for bump lighting
-vec4 surface(vec3 s, float lat, float lon) {
+vec4 surface(vec3 s, float lat, float lon, vec3 L) {
   float abl = abs(lat);
-  vec2 w = warp2(s, 2.0, u_seed);
+  vec2 w = warp2(s, 2.2, u_seed);
   float flow = u_time * 0.015;
 
   // Shared turbulent field for all banded atmospheres
-  vec3 bp = vec3(s.x * 2.4 + w.x * 0.7, (s.y + w.y * 0.14) * u_bandFreq * 0.42, s.z * 2.4 + flow);
+  vec3 bp = vec3(s.x * 2.5 + w.x * 0.75, (s.y + w.y * 0.14) * u_bandFreq * 0.44, s.z * 2.5 + flow);
   float turb = fbm4(bp);
-  float fine = fbm3(vec3(s.x * 7.0, s.y * u_bandFreq * 1.2, s.z * 7.0) + vec3(w, 0.0));
-  float latW = s.y + (turb - 0.5) * u_bandWarp + 0.012 * sin(lon * 7.0 + s.y * 16.0);
+  float fine = fbm3(vec3(s.x * 8.5, s.y * u_bandFreq * 1.35, s.z * 8.5) + vec3(w, 0.0) * 1.2);
+  float micro = vnoise(vec3(s.x * 24.0, s.y * u_bandFreq * 2.6, s.z * 24.0) + vec3(w, flow));
+  float latW = s.y + (turb - 0.5) * u_bandWarp + 0.014 * sin(lon * 7.0 + s.y * 16.0 + turb * 3.0);
   float band = 0.5
-    + u_bandAmp * sin(latW * u_bandFreq + w.x * 1.6)
-    + 0.11 * sin(latW * u_bandFreq * 2.2 + turb * 2.2)
-    + 0.09 * (fine - 0.5);
+    + u_bandAmp * sin(latW * u_bandFreq + w.x * 1.65)
+    + 0.12 * sin(latW * u_bandFreq * 2.25 + turb * 2.5)
+    + 0.055 * sin(latW * u_bandFreq * 4.8 - fine * 2.4)
+    + 0.08 * (fine - 0.5);
 
-  // ---- SUN -----------------------------------------------------------------
+  // ---- SUN: photosphere granulation, supergranule web, umbra/penumbra sunspots & faculae ----
   if (u_body < 0.5) {
-    float boil = u_time * 0.045;
-    float granule = fbm4(s * 27.0 + vec3(boil, -boil * 0.6, boil * 0.4));
-    float cells = vnoise(s * 74.0 + vec3(boil * 1.6, 0.0, 0.0));
-    float macro = fbm3(s * 4.2 + vec3(0.0, boil * 0.3, 0.0));
-    float lum = granule * 0.46 + cells * 0.22 + macro * 0.32;
-    float spotField = fbm3(s * 5.4 + vec3(w, 0.0) * 0.7);
-    float spot = smoothstep(0.35, 0.25, spotField) * (1.0 - smoothstep(0.45, 0.85, abl));
-    float penumbra = smoothstep(0.45, 0.31, spotField) * (1.0 - smoothstep(0.55, 0.9, abl));
-    lum = mix(lum, 0.10, spot * 0.94);
-    lum = mix(lum, lum * 0.64, (penumbra - spot) * 0.75);
-    vec3 col = ramp5(lum) + vec3(0.28, 0.18, 0.04) * smoothstep(0.62, 0.78, macro) * (1.0 - spot);
+    float boil = u_time * 0.042;
+    float granule = fbm4(s * 30.0 + vec3(boil, -boil * 0.55, boil * 0.35));
+    float cells = ridged3(s * 42.0 + vec3(-boil * 0.9, boil * 0.7, 0.0));
+    float fineCells = vnoise(s * 88.0 + vec3(boil * 1.5, 0.0, -boil));
+    float macro = fbm4(s * 4.8 + vec3(w, boil * 0.28));
+    float superNet = ridged3(s * 11.5 + vec3(boil * 0.25, -boil * 0.2, 0.0));
+    float lum = granule * 0.38 + cells * 0.20 + fineCells * 0.14 + macro * 0.28;
+    lum += (superNet - 0.5) * 0.12;
+
+    float spotField = fbm3(s * 5.6 + vec3(w, 0.0) * 0.75);
+    float latBelt = 1.0 - smoothstep(0.42, 0.82, abl);
+    float spot = smoothstep(0.34, 0.24, spotField) * latBelt;
+    float penumbra = smoothstep(0.45, 0.30, spotField) * latBelt;
+    float faculae = smoothstep(0.44, 0.54, spotField) * (1.0 - smoothstep(0.54, 0.66, spotField)) * latBelt;
+    float penFibers = 0.65 + 0.35 * sin(atan(s.y, s.x) * 28.0 + fineCells * 10.0);
+
+    lum = mix(lum, lum * (0.56 * penFibers), (penumbra - spot) * 0.82);
+    lum = mix(lum, 0.07, spot * 0.96);
+    vec3 col = ramp5(lum);
+    col += vec3(0.34, 0.22, 0.05) * smoothstep(0.58, 0.78, macro) * (1.0 - spot);
+    col += vec3(0.42, 0.32, 0.14) * faculae * (0.55 + 0.45 * cells);
     return vec4(col, lum);
   }
 
   // ---- ROCKY WORLDS: MERCURY / MARS ---------------------------------------
   if (u_body < 1.5 || (u_body > 3.5 && u_body < 4.5)) {
-    vec3 rockP = s * (u_body < 1.5 ? 3.6 : 3.2) + vec3(w, 0.0) * 0.4;
+    vec3 rockP = s * (u_body < 1.5 ? 3.8 : 3.3) + vec3(w, 0.0) * 0.42;
     float rock = fbm4(rockP);
-    float dust = fbm3(s * 12.0 + vec3(w, 0.0));
+    float ridge = ridged3(s * (u_body < 1.5 ? 10.5 : 8.5) + vec3(w, 0.0) * 0.35);
+    float dust = fbm4(s * 14.0 + vec3(w, 0.0));
+    float microGrain = vnoise(s * 68.0);
     float craters = craterRelief(s);
-    float v = clamp(rock * 0.64 + dust * 0.24 + craters * 0.55, 0.0, 1.0);
+    // Procedural micro-craters for crisp close-up detail
+    float microPit = smoothstep(0.75, 0.90, vnoise(s * 48.0 + vec3(u_seed))) * 0.045;
+    float v = clamp(rock * 0.56 + dust * 0.22 + ridge * 0.14 + craters * 0.62 - microPit * 0.4, 0.0, 1.0);
     vec3 col = ramp5(v);
-    float h = rock * 0.38 + dust * 0.06 + craters;
+    float h = rock * 0.36 + ridge * 0.14 + dust * 0.08 + craters - microPit + (microGrain - 0.5) * 0.018;
+
     if (u_body > 3.5) {
-      // Mars dark basaltic plains, Valles Marineris, shield volcano and CO2 caps
-      float dark = smoothstep(0.55, 0.35, turb);
-      col = mix(col, vec3(0.28, 0.15, 0.12), dark * 0.62);
-      float canyon = exp(-pow((lat + 0.13 + 0.065 * sin(lon * 3.0) + 0.025 * sin(lon * 7.0)) / 0.032, 2.0))
-        * smoothstep(0.05, 0.55, sin(lon * 1.25 + 0.7));
-      col = mix(col, vec3(0.26, 0.11, 0.08), canyon * 0.42);
-      h -= canyon * 0.11;
-      float shield = exp(-pow(acos(clamp(dot(s, normalize(vec3(0.62, 0.28, 0.73))), -1.0, 1.0)) / 0.22, 2.0));
-      col = mix(col, vec3(0.86, 0.52, 0.34), shield * 0.35);
-      h += shield * 0.22;
-      float iceEdge = 1.29 + (dust - 0.5) * 0.16;
-      col = mix(col, vec3(0.96, 0.94, 0.91), smoothstep(iceEdge, iceEdge + 0.08, abl) * 0.92);
+      // Mars: dark basaltic maria (Syrtis Major / Acidalia), ochre dust dunes, Valles Marineris, Olympus Mons & spiral CO2 ice caps
+      float dark = smoothstep(0.56, 0.32, turb * 0.72 + rock * 0.28);
+      col = mix(col, vec3(0.24, 0.12, 0.095), dark * 0.68);
+      // Wind-blown aeolian dust streaks
+      float aeolian = fbm3(vec3(s.x * 16.0 + w.x * 2.0, s.y * 6.5, s.z * 16.0));
+      col = mix(col, vec3(0.90, 0.56, 0.33), smoothstep(0.58, 0.82, aeolian) * 0.22 * (1.0 - dark * 0.5));
+      // Valles Marineris rift canyon with crisp terraced rim
+      float canyonWave = lat + 0.13 + 0.065 * sin(lon * 3.0) + 0.024 * sin(lon * 7.0) + (dust - 0.5) * 0.02;
+      float canyon = exp(-pow(canyonWave / 0.028, 2.0)) * smoothstep(0.05, 0.55, sin(lon * 1.25 + 0.7));
+      float canyonRim = exp(-pow((abs(canyonWave) - 0.036) / 0.014, 2.0)) * smoothstep(0.05, 0.55, sin(lon * 1.25 + 0.7));
+      col = mix(col, vec3(0.20, 0.085, 0.06), canyon * 0.58);
+      col = mix(col, vec3(0.86, 0.54, 0.34), canyonRim * 0.24);
+      h -= canyon * 0.16;
+      h += canyonRim * 0.035;
+      // Olympus Mons shield volcano + caldera
+      float olyAng = acos(clamp(dot(s, normalize(vec3(0.62, 0.28, 0.73))), -1.0, 1.0));
+      float shield = exp(-pow(olyAng / 0.19, 2.0));
+      float caldera = exp(-pow(olyAng / 0.032, 2.0));
+      col = mix(col, vec3(0.84, 0.48, 0.30), shield * 0.38);
+      col = mix(col, vec3(0.34, 0.15, 0.10), caldera * 0.45);
+      h += shield * 0.24 - caldera * 0.09;
+      // Spiral-troughed polar ice caps
+      float iceEdge = 1.28 + (dust - 0.5) * 0.16 + 0.03 * sin(lon * 5.0);
+      float iceMask = smoothstep(iceEdge, iceEdge + 0.075, abl);
+      float spiralTrough = 0.5 + 0.5 * sin(lon * 3.0 + abl * 44.0 + dust * 4.0);
+      vec3 iceCol = mix(vec3(0.76, 0.64, 0.56), vec3(0.97, 0.95, 0.93), smoothstep(0.18, 0.65, spiralTrough));
+      col = mix(col, iceCol, iceMask * 0.93);
+      h += iceMask * (0.04 + 0.025 * spiralTrough);
     } else {
-      float rays = smoothstep(0.60, 0.80, fine) * smoothstep(0.04, 0.18, craters);
-      col += vec3(0.16, 0.15, 0.14) * rays;
-      h -= smoothstep(0.72, 0.86, vnoise(s * 52.0)) * 0.025;
+      // Mercury: bright crater ray systems, smooth volcanic plains & lobate tectonic scarps
+      float rays = smoothstep(0.54, 0.80, fine) * smoothstep(0.02, 0.16, craters);
+      col += vec3(0.20, 0.19, 0.18) * rays;
+      float scarp = smoothstep(0.78, 0.92, ridge) * 0.06;
+      col = mix(col, u_palette[1], scarp * 1.8);
+      h += scarp * 0.55;
     }
     return vec4(col, h);
   }
 
-  // ---- VENUS: sulfuric acid chevrons --------------------------------------
+  // ---- VENUS: Y-shaped super-rotating sulfuric acid chevrons & polar dipole ----
   if (u_body < 2.5) {
-    float chevron = sin(lon * 2.0 + abl * 5.2 + flow * 1.4) * 0.085;
-    float deck = fbm4(vec3(s.x * 2.2 + flow, (s.y + chevron) * 9.5, s.z * 2.2 - flow) + vec3(w, 0.0) * 0.8);
-    float streak = fbm3(vec3(s.x * 4.0, s.y * 23.0 + chevron * 8.0, s.z * 4.0) + vec3(w, 0.0));
-    float v = clamp(deck * 0.58 + streak * 0.32 + 0.08 * sin(s.y * 22.0 + w.x * 5.0), 0.0, 1.0);
+    float chevron = sin(lon * 1.0 + abl * 4.6 + flow * 1.6) * 0.11 + sin(lon * 2.0 - abl * 6.0 + flow * 1.1) * 0.045;
+    float deck = fbm4(vec3(s.x * 2.3 + flow * 1.3, (s.y + chevron) * 9.8, s.z * 2.3 - flow * 1.3) + vec3(w, 0.0) * 0.85);
+    float streak = fbm4(vec3(s.x * 4.8 + flow, s.y * 26.0 + chevron * 9.0, s.z * 4.8 - flow) + vec3(w, 0.0));
+    float silk = vnoise(vec3(s.x * 16.0, s.y * 42.0 + chevron * 12.0, s.z * 16.0));
+    float v = clamp(deck * 0.54 + streak * 0.30 + silk * 0.08 + 0.08 * sin(s.y * 24.0 + w.x * 5.2), 0.0, 1.0);
     vec3 col = ramp5(v);
-    col = mix(col, vec3(0.98, 0.92, 0.76), smoothstep(0.78, 1.15, abl) * 0.35);
-    return vec4(col, v * 0.12);
+    // Bright polar collar & soft dipole haze
+    float polarCollar = smoothstep(0.76, 1.14, abl);
+    float dipole = 0.5 + 0.5 * cos(lon * 2.0 + flow * 3.0);
+    col = mix(col, vec3(0.99, 0.94, 0.79), polarCollar * (0.34 + 0.14 * dipole));
+    return vec4(col, v * 0.16 + streak * 0.05);
   }
 
-  // ---- EARTH: baked real coastlines, ocean shelves, drifting clouds --------
+  // ---- EARTH: real coastlines, mountain bump, sun-offset cloud shadows & cloud relief ----
   if (u_body < 3.5) {
     vec2 uv = sphereUV(s);
     vec4 geo = texture2D(u_surfaceMap, uv);
-    float ridge = ridged3(s * 9.0 + vec3(w, 0.0) * 0.3);
+    float ridge = ridged3(s * 12.0 + vec3(w, 0.0) * 0.35);
+    float fineRelief = fbm3(s * 34.0);
     float land = mix(smoothstep(0.50, 0.54, fbm4(s * 1.95 + vec3(w, 0.0) * 0.62)), texture2D(u_cloudMap, uv).g, u_hasEarthMap);
     vec3 ground = mix(vec3(0.018, 0.10, 0.28), geo.rgb, u_hasEarthMap);
+    // Subtle micro-relief contrast on continents & turquoise shoal hint on coastlines
+    ground *= mix(1.0, 0.88 + 0.24 * (ridge * 0.65 + fineRelief * 0.35), land * 0.65);
 
-    float cloudU = fract(uv.x + u_time * 0.0014 + u_spin * 0.045);
+    float cloudShift = u_time * 0.0014 + u_spin * 0.045;
+    float cloudU = fract(uv.x + cloudShift);
     float cl = texture2D(u_cloudMap, vec2(cloudU, uv.y)).r;
-    float wisps = fbm3(vec3(s.x * 6.0 + flow * 0.8, s.y * 8.0, s.z * 6.0) + vec3(w, 0.0) * 0.5);
-    float cloud = clamp(cl * 0.82 + smoothstep(0.58, 0.78, wisps) * 0.28, 0.0, 1.0);
-    cloud *= 0.72 + 0.28 * smoothstep(0.12, 0.82, abs(s.y + 0.08));
+    float wisps = fbm4(vec3(s.x * 7.5 + flow * 0.8, s.y * 9.5, s.z * 7.5) + vec3(w, 0.0) * 0.55);
+    float cloud = clamp(cl * 0.84 + smoothstep(0.56, 0.78, wisps) * 0.30, 0.0, 1.0);
+    cloud *= 0.72 + 0.28 * smoothstep(0.10, 0.82, abs(s.y + 0.08));
 
-    vec3 col = mix(ground, vec3(0.97, 0.98, 1.0), cloud * 0.78);
-    return vec4(col, land * (0.08 + ridge * 0.24) + cloud * 0.04);
+    // Cast subtle cloud shadows onto oceans and continents along incoming sunlight vector
+    float cloudShadow = 0.0;
+    if (u_detail > 0.5) {
+      vec3 shadowS = normalize(s + L * 0.014);
+      vec2 suv = sphereUV(shadowS);
+      float scl = texture2D(u_cloudMap, vec2(fract(suv.x + cloudShift), suv.y)).r;
+      cloudShadow = clamp(scl * 0.82, 0.0, 1.0) * (1.0 - cloud * 0.65);
+    }
+    ground *= 1.0 - cloudShadow * 0.36;
+
+    // Slight cool blue-grey tint in cloud undersides, crisp bright cloud tops
+    vec3 cloudCol = mix(vec3(0.84, 0.90, 0.98), vec3(0.99, 0.995, 1.0), smoothstep(0.25, 0.75, cloud));
+    vec3 col = mix(ground, cloudCol, cloud * 0.84);
+    float h = land * (0.09 + ridge * 0.28 + fineRelief * 0.05) + cloud * 0.085;
+    return vec4(col, h);
   }
 
-  // ---- GAS GIANTS ----------------------------------------------------------
+  // ---- GAS & ICE GIANTS ----------------------------------------------------
   vec3 col = ramp5(band);
-  float h = (band - 0.5) * 0.06;
+  float h = (band - 0.5) * 0.07 + (fine - 0.5) * 0.025;
 
   if (u_body > 4.5 && u_body < 5.5) {
-    // Fine zonal filaments and turbulent eddies
-    float filament = sin(latW * u_bandFreq * 5.2 + turb * 8.0 + w.x * 2.0);
-    col = mix(col, u_palette[3], smoothstep(0.35, 0.95, filament) * 0.10);
-    col = mix(col, u_palette[0], smoothstep(0.35, 0.95, -filament) * 0.08);
-    // Great Red Spot facing the viewer, with internal spiral bands
+    // Jupiter: Kelvin-Helmholtz festoons, sheared jet filaments, Great Red Spot & white ovals
+    float festoon = sin(lon * 11.0 + latW * 26.0 + turb * 6.5) * exp(-pow((lat - 0.14) / 0.14, 2.0));
+    col = mix(col, vec3(0.46, 0.54, 0.64), smoothstep(0.35, 0.95, festoon) * 0.22);
+
+    float filament = sin(latW * u_bandFreq * 5.6 + turb * 8.5 + w.x * 2.2);
+    col = mix(col, u_palette[3], smoothstep(0.30, 0.95, filament) * 0.14);
+    col = mix(col, u_palette[0], smoothstep(0.30, 0.95, -filament) * 0.11);
+    col *= 0.96 + 0.08 * micro;
+
+    // Great Red Spot with layered spiral eyewall and turbulent wake collar
     vec3 spotDir = normalize(vec3(0.28, -0.30, 0.91));
     vec3 sd = s - spotDir * dot(s, spotDir);
     float sx = dot(sd, normalize(vec3(spotDir.z, 0.0, -spotDir.x)));
     float sy = sd.y;
-    float spotD = length(vec2(sx / 0.22, sy / 0.115));
-    if (spotD < 1.55) {
-      float swirl = 0.5 + 0.5 * sin(spotD * 16.0 - atan(sy, sx) * 2.0);
-      vec3 spotCol = mix(vec3(0.58, 0.20, 0.12), vec3(0.94, 0.50, 0.30),
-        swirl * 0.45 + fbm3(vec3(sx * 20.0, sy * 20.0, turb * 4.0)) * 0.55);
-      col = mix(col, spotCol, 1.0 - smoothstep(0.58, 1.02, spotD));
-      col = mix(col, vec3(0.98, 0.94, 0.84), exp(-pow((spotD - 1.08) / 0.15, 2.0)) * 0.70);
+    float spotD = length(vec2(sx / 0.225, sy / 0.118));
+    if (spotD < 1.65) {
+      float theta = atan(sy, sx);
+      float spiral = 0.5 + 0.5 * sin(spotD * 20.0 - theta * 2.0 + turb * 3.0);
+      float innerSwirl = fbm4(vec3(sx * 24.0 + cos(theta) * 2.0, sy * 24.0 + sin(theta) * 2.0, turb * 4.0));
+      vec3 coreCol = mix(vec3(0.54, 0.16, 0.09), vec3(0.95, 0.46, 0.25), spiral * 0.48 + innerSwirl * 0.52);
+      coreCol = mix(coreCol, vec3(0.76, 0.24, 0.14), exp(-pow(spotD / 0.34, 2.0)) * 0.55);
+      float spotMask = 1.0 - smoothstep(0.55, 1.02, spotD);
+      col = mix(col, coreCol, spotMask);
+      // Cream collar & turbulent wake trailing the GRS
+      col = mix(col, vec3(0.99, 0.95, 0.86), exp(-pow((spotD - 1.08) / 0.14, 2.0)) * 0.74);
+      h += spotMask * 0.065;
     }
-    // White oval storm south of the GRS
+    // White Oval BA + secondary anticyclonic storm
     vec3 ovalDir = normalize(vec3(-0.42, -0.46, 0.78));
     vec3 od = s - ovalDir * dot(s, ovalDir);
-    float ovalD = length(vec2(dot(od, normalize(vec3(ovalDir.z, 0.0, -ovalDir.x))) / 0.10, od.y / 0.065));
-    col = mix(col, vec3(0.98, 0.95, 0.88), (1.0 - smoothstep(0.55, 1.05, ovalD)) * 0.72);
-    col = mix(col, vec3(0.98, 0.94, 0.86), smoothstep(0.92, 0.98, fine) * 0.35);
+    float ovalD = length(vec2(dot(od, normalize(vec3(ovalDir.z, 0.0, -ovalDir.x))) / 0.105, od.y / 0.065));
+    col = mix(col, vec3(0.98, 0.95, 0.89), (1.0 - smoothstep(0.52, 1.05, ovalD)) * 0.78);
+    col = mix(col, vec3(0.98, 0.94, 0.86), smoothstep(0.90, 0.98, fine) * 0.38);
   } else if (u_body > 5.5 && u_body < 6.5) {
-    float fineBand = 0.5 + 0.5 * sin(latW * 58.0 + turb * 3.0);
-    col = mix(col, u_palette[4], fineBand * 0.11);
-    // Polar hexagonal jet stream
-    float polar = smoothstep(1.10, 1.24, abs(lat));
-    float hex = 0.5 + 0.5 * cos(lon * 6.0 + 0.6);
-    col = mix(col, vec3(0.42, 0.54, 0.58), polar * hex * 0.55);
-    col = mix(col, vec3(0.45, 0.50, 0.52), smoothstep(0.92, 1.18, abl) * 0.32);
+    // Saturn: delicate butterscotch micro-bands, polar hexagon jet stream & dark vortex eye
+    float fineBand = 0.5 + 0.5 * sin(latW * 64.0 + turb * 3.2);
+    float silkBand = 0.5 + 0.5 * sin(latW * 128.0 - fine * 2.5);
+    col = mix(col, u_palette[4], fineBand * 0.13);
+    col = mix(col, u_palette[0], silkBand * 0.06);
+    // North/South polar hexagonal jet stream
+    float hexRad = abl + 0.032 * cos(lon * 6.0 + 0.5);
+    float hexRing = exp(-pow((hexRad - 1.24) / 0.045, 2.0));
+    float polarEye = smoothstep(1.22, 1.38, hexRad);
+    col = mix(col, vec3(0.42, 0.56, 0.60), hexRing * 0.58);
+    col = mix(col, vec3(0.28, 0.39, 0.44), polarEye * 0.62);
+    col = mix(col, vec3(0.48, 0.52, 0.50), smoothstep(0.92, 1.18, abl) * 0.28);
+  } else if (u_body > 6.5 && u_body < 7.5) {
+    // Uranus: serene cyan-jade haze, bright polar hood & faint high-latitude methane wisps
+    float hood = smoothstep(0.68, 1.18, lat);
+    col = mix(col, vec3(0.84, 0.97, 0.98), hood * 0.36);
+    float wisp = smoothstep(0.72, 0.88, fine) * smoothstep(0.35, 0.95, abl);
+    col = mix(col, vec3(0.92, 0.99, 1.0), wisp * 0.24);
   } else if (u_body > 7.5) {
-    // Neptune Great Dark Spot & methane cirrus
+    // Neptune: cobalt zonal jets, Great Dark Spot & bright white companion methane cirrus
+    float jet = 0.5 + 0.5 * sin(latW * 42.0 + turb * 4.0);
+    col = mix(col, vec3(0.14, 0.34, 0.80), jet * 0.16);
     vec3 spotDir = normalize(vec3(-0.38, -0.34, 0.86));
     vec3 sd = s - spotDir * dot(s, spotDir);
     float sx = dot(sd, normalize(vec3(spotDir.z, 0.0, -spotDir.x)));
     float sy = sd.y;
-    float spotD = length(vec2(sx / 0.19, sy / 0.10));
-    col = mix(col, vec3(0.04, 0.09, 0.34), (1.0 - smoothstep(0.55, 1.05, spotD)) * 0.82);
-    col = mix(col, vec3(0.92, 0.96, 1.0), smoothstep(0.62, 0.76, fine) * 0.36);
+    float spotD = length(vec2(sx / 0.195, sy / 0.105));
+    col = mix(col, vec3(0.03, 0.08, 0.32), (1.0 - smoothstep(0.52, 1.05, spotD)) * 0.86);
+    // Bright methane companion cirrus hovering on the edge of the Great Dark Spot
+    float compD = length(vec2((sx - 0.05) / 0.14, (sy + 0.095) / 0.038));
+    col = mix(col, vec3(0.94, 0.97, 1.0), (1.0 - smoothstep(0.35, 1.05, compD)) * 0.72);
+    // High-altitude streaked methane cirrus ribbons
+    float cirrus = smoothstep(0.64, 0.80, fine) * smoothstep(0.35, 0.75, 0.5 + 0.5 * sin(latW * 26.0));
+    col = mix(col, vec3(0.92, 0.96, 1.0), cirrus * 0.44);
   }
   return vec4(col, h);
 }
@@ -279,9 +364,16 @@ void main() {
   float cp = cos(u_spin), sp = sin(u_spin);
   vec3 s = vec3(t1.x * cp + t1.z * sp, t1.y, -t1.x * sp + t1.z * cp);
 
+  vec3 L = normalize(vec3(u_light.x, u_light.y, 0.46));
+  vec3 V = vec3(0.0, 0.0, 1.0);
+
+  // Transform sunlight into body-local coordinates for Earth cloud shadows
+  vec3 l1 = vec3(L.x, L.y * ct - L.z * st, L.y * st + L.z * ct);
+  vec3 localL = vec3(l1.x * cp + l1.z * sp, l1.y, -l1.x * sp + l1.z * cp);
+
   float lat = asin(clamp(s.y, -1.0, 1.0));
   float lon = atan(s.z, s.x);
-  vec4 surf = surface(s, lat, lon);
+  vec4 surf = surface(s, lat, lon, localL);
   vec3 albedo = surf.rgb;
   vec3 nb = n;
 
@@ -289,43 +381,71 @@ void main() {
   if (u_detail > 0.5 && u_bumpStrength > 0.0) {
     vec3 tx = normalize(cross(vec3(0.0, 1.0, 0.0), n) + vec3(0.0001, 0.0, 0.0));
     vec3 ty = cross(n, tx);
-    nb = normalize(n - (tx * dFdx(surf.a) + ty * dFdy(surf.a)) * u_bumpStrength * 14.0);
+    nb = normalize(n - (tx * dFdx(surf.a) + ty * dFdy(surf.a)) * u_bumpStrength * 16.5);
   }
 
-  vec3 L = normalize(vec3(u_light.x, u_light.y, 0.46));
-  vec3 V = vec3(0.0, 0.0, 1.0);
   float ndl = dot(n, L);
   float nbdl = dot(nb, L);
-  float diff = smoothstep(-0.16, 0.88, nbdl);
+  bool isRocky = (u_body > 0.5 && u_body < 1.5) || (u_body > 3.5 && u_body < 4.5);
+  float diff = isRocky
+    ? smoothstep(-0.08, 0.86, nbdl)
+    : smoothstep(-0.18, 0.88, nbdl);
   float terminator = smoothstep(-0.18, 0.16, ndl);
-  float limbDark = pow(max(z, 0.0), u_body < 0.5 ? 0.42 : 0.24);
+  float limbDark = pow(max(z, 0.0), u_body < 0.5 ? 0.44 : (isRocky ? 0.18 : 0.28));
 
   vec3 col;
   if (u_body < 0.5) {
-    col = albedo * (0.74 + 0.36 * limbDark)
-      + vec3(0.22, 0.10, 0.02) * pow(1.0 - z, 2.0)
-      + vec3(0.10, 0.05, 0.01) * pow(max(z, 0.0), 6.0);
+    // Chromospheric limb reddening & incandescent solar core
+    float limb = 1.0 - z;
+    col = albedo * (0.72 + 0.38 * limbDark)
+      + vec3(0.28, 0.09, 0.015) * pow(limb, 2.2)
+      + vec3(0.14, 0.07, 0.015) * pow(max(z, 0.0), 5.0);
   } else {
-    col = albedo * (0.075 + 0.99 * diff) * (0.68 + 0.32 * limbDark);
+    float ambient = isRocky ? 0.048 : 0.072;
+    col = albedo * (ambient + 1.01 * diff) * (0.68 + 0.32 * limbDark);
+
+    // Specular highlight (oceans on Earth, subtle cloud sheen on gas/acid planets)
     vec3 H = normalize(L + V);
     float oceanMask = mix(1.0, 1.0 - texture2D(u_cloudMap, sphereUV(s)).g, u_hasEarthMap);
     float spec = pow(max(dot(nb, H), 0.0), u_shininess) * u_specMask * oceanMask * terminator;
-    col += vec3(1.0, 0.96, 0.88) * spec * 0.68;
-    float rim = pow(1.0 - z, 3.0) * smoothstep(-0.32, 0.55, ndl);
-    col += u_atmo * rim * u_atmoStrength;
-    col += u_atmo * pow(1.0 - z, 4.5) * (1.0 - terminator) * 0.06;
-    float twilight = exp(-pow(ndl / 0.13, 2.0)) * (0.45 + 0.55 * pow(1.0 - z, 1.4));
-    col += vec3(1.0, 0.42, 0.16) * twilight * u_atmoStrength * 0.16;
+    float fresnelSpec = pow(1.0 - max(dot(nb, V), 0.0), 4.0) * 0.22 * u_specMask * oceanMask * terminator;
+    col += vec3(1.0, 0.96, 0.88) * (spec * 0.72 + fresnelSpec * 0.45);
+
+    // Multi-layer Rayleigh/Mie atmospheric limb scattering
+    float rim = pow(1.0 - z, 2.8) * smoothstep(-0.34, 0.55, ndl);
+    float rimTight = pow(1.0 - z, 5.5) * smoothstep(-0.18, 0.65, ndl);
+    col += u_atmo * (rim * 0.85 + rimTight * 0.55) * u_atmoStrength;
+    col += u_atmo * pow(1.0 - z, 4.5) * (1.0 - terminator) * 0.07;
+
+    // Warm atmospheric twilight scattering along the terminator
+    float twilight = exp(-pow(ndl / 0.125, 2.0)) * (0.45 + 0.55 * pow(1.0 - z, 1.35));
+    col += vec3(1.0, 0.40, 0.15) * twilight * u_atmoStrength * 0.18;
+
+    // Mars morning high-altitude ice-crystal blue limb haze
+    if (u_body > 3.5 && u_body < 4.5 && u_detail > 0.5) {
+      float iceHaze = pow(1.0 - z, 3.6) * smoothstep(-0.1, 0.45, ndl) * smoothstep(0.3, 0.9, abs(s.y));
+      col += vec3(0.55, 0.74, 0.96) * iceHaze * 0.16;
+    }
+
+    // Earth night-side city lights & high-latitude aurorae
     if (u_body > 2.5 && u_body < 3.5 && u_detail > 0.5) {
       float land = mix(0.0, texture2D(u_cloudMap, sphereUV(s)).g, u_hasEarthMap);
-      float habitable = (1.0 - smoothstep(0.50, 0.70, abs(lat))) * land;
-      float clusters = smoothstep(0.58, 0.78, fbm3(s * 22.0)) * smoothstep(0.46, 0.66, fbm3(s * 8.0));
-      float cities = clusters * habitable;
-      col += vec3(1.0, 0.70, 0.32) * cities * (1.0 - terminator) * 1.05;
+      float habitable = (1.0 - smoothstep(0.52, 0.72, abs(lat))) * land;
+      float macroPop = smoothstep(0.45, 0.66, fbm3(s * 8.5));
+      float cityClusters = smoothstep(0.56, 0.78, fbm3(s * 24.0)) * macroPop;
+      float citySparks = smoothstep(0.76, 0.92, vnoise(s * 76.0)) * macroPop;
+      float cities = (cityClusters * 0.85 + citySparks * 0.65) * habitable;
+      col += vec3(1.0, 0.72, 0.34) * cities * (1.0 - terminator) * 1.18;
+
+      // Faint polar aurora curtain on the night hemisphere
+      float auroraBelt = exp(-pow((abs(lat) - 1.18) / 0.085, 2.0));
+      float auroraWave = 0.5 + 0.5 * sin(lon * 9.0 + u_time * 0.45 + fbm3(s * 6.0) * 6.0);
+      float aurora = auroraBelt * pow(auroraWave, 2.4) * (1.0 - terminator);
+      col += mix(vec3(0.16, 0.92, 0.64), vec3(0.42, 0.48, 0.98), auroraWave * 0.35) * aurora * 0.34;
     }
   }
 
-  float alpha = 1.0 - smoothstep(0.982, 1.005, rr);
+  float alpha = 1.0 - smoothstep(0.984, 1.004, rr);
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), alpha);
 }
 `
@@ -358,38 +478,38 @@ const BODY_CONFIG: Record<string, BodyConfig> = {
     palette: [[0.18, 0.16, 0.16], [0.34, 0.31, 0.30], [0.51, 0.48, 0.45], [0.68, 0.64, 0.59], [0.82, 0.79, 0.73]],
   },
   venus: {
-    tilt: 0.052, seed: 11, bandFreq: 18, bandAmp: 0.06, bandWarp: 0.08, bump: 0.05, spec: 0.16, shininess: 14,
-    atmo: [1.0, 0.82, 0.48], atmoStrength: 0.62,
+    tilt: 0.052, seed: 11, bandFreq: 18, bandAmp: 0.06, bandWarp: 0.08, bump: 0.12, spec: 0.16, shininess: 14,
+    atmo: [1.0, 0.82, 0.48], atmoStrength: 0.66,
     palette: [[0.54, 0.36, 0.21], [0.74, 0.55, 0.34], [0.88, 0.72, 0.48], [0.96, 0.86, 0.66], [1.0, 0.96, 0.84]],
   },
   earth: {
-    tilt: 0.409, seed: 19, bandFreq: 12, bandAmp: 0.05, bandWarp: 0.05, bump: 0.22, spec: 0.72, shininess: 46,
-    atmo: [0.35, 0.62, 1.0], atmoStrength: 0.44,
+    tilt: 0.409, seed: 19, bandFreq: 12, bandAmp: 0.05, bandWarp: 0.05, bump: 0.28, spec: 0.78, shininess: 52,
+    atmo: [0.35, 0.66, 1.0], atmoStrength: 0.48,
     palette: [[0.02, 0.12, 0.30], [0.06, 0.28, 0.46], [0.10, 0.38, 0.20], [0.45, 0.46, 0.30], [0.85, 0.88, 0.90]],
   },
   mars: {
-    tilt: 0.444, seed: 41, bandFreq: 12, bandAmp: 0.05, bandWarp: 0.08, bump: 0.68, spec: 0, shininess: 20,
-    atmo: [0.98, 0.56, 0.34], atmoStrength: 0.22,
+    tilt: 0.444, seed: 41, bandFreq: 12, bandAmp: 0.05, bandWarp: 0.08, bump: 0.76, spec: 0, shininess: 20,
+    atmo: [0.98, 0.56, 0.34], atmoStrength: 0.26,
     palette: [[0.30, 0.11, 0.07], [0.56, 0.22, 0.13], [0.76, 0.37, 0.21], [0.88, 0.55, 0.35], [0.95, 0.72, 0.52]],
   },
   jupiter: {
-    tilt: 0.054, seed: 53, bandFreq: 27, bandAmp: 0.28, bandWarp: 0.085, bump: 0, spec: 0.08, shininess: 18,
-    atmo: [1.0, 0.86, 0.66], atmoStrength: 0.34,
+    tilt: 0.054, seed: 53, bandFreq: 27, bandAmp: 0.28, bandWarp: 0.085, bump: 0.14, spec: 0.08, shininess: 18,
+    atmo: [1.0, 0.86, 0.66], atmoStrength: 0.36,
     palette: [[0.42, 0.21, 0.14], [0.68, 0.41, 0.26], [0.86, 0.70, 0.52], [0.96, 0.89, 0.76], [0.78, 0.49, 0.31]],
   },
   saturn: {
-    tilt: 0.466, seed: 67, bandFreq: 32, bandAmp: 0.13, bandWarp: 0.035, bump: 0, spec: 0.08, shininess: 18,
-    atmo: [1.0, 0.86, 0.66], atmoStrength: 0.34,
+    tilt: 0.466, seed: 67, bandFreq: 32, bandAmp: 0.13, bandWarp: 0.035, bump: 0.06, spec: 0.08, shininess: 18,
+    atmo: [1.0, 0.86, 0.66], atmoStrength: 0.36,
     palette: [[0.56, 0.42, 0.26], [0.72, 0.58, 0.37], [0.85, 0.74, 0.52], [0.94, 0.87, 0.69], [0.98, 0.94, 0.82]],
   },
   uranus: {
-    tilt: 1.706, seed: 71, bandFreq: 13, bandAmp: 0.09, bandWarp: 0.04, bump: 0, spec: 0.08, shininess: 18,
-    atmo: [0.56, 0.94, 0.96], atmoStrength: 0.44,
+    tilt: 1.706, seed: 71, bandFreq: 13, bandAmp: 0.09, bandWarp: 0.04, bump: 0.04, spec: 0.08, shininess: 18,
+    atmo: [0.56, 0.94, 0.96], atmoStrength: 0.48,
     palette: [[0.30, 0.62, 0.68], [0.46, 0.76, 0.80], [0.64, 0.88, 0.90], [0.78, 0.95, 0.95], [0.88, 0.98, 0.97]],
   },
   neptune: {
-    tilt: 0.494, seed: 83, bandFreq: 17, bandAmp: 0.22, bandWarp: 0.06, bump: 0, spec: 0.08, shininess: 18,
-    atmo: [0.42, 0.66, 1.0], atmoStrength: 0.52,
+    tilt: 0.494, seed: 83, bandFreq: 17, bandAmp: 0.22, bandWarp: 0.06, bump: 0.08, spec: 0.08, shininess: 18,
+    atmo: [0.42, 0.66, 1.0], atmoStrength: 0.56,
     palette: [[0.06, 0.14, 0.48], [0.12, 0.28, 0.68], [0.24, 0.45, 0.86], [0.44, 0.64, 0.96], [0.68, 0.82, 1.0]],
   },
 }
@@ -414,7 +534,7 @@ function makeCraterHeightCanvas(id: string): HTMLCanvasElement {
   const img = ctx.createImageData(w, h)
   const data = img.data
   const rand = seeded(id === 'mercury' ? 90311 : 51707)
-  const count = id === 'mercury' ? 112 : 76
+  const count = id === 'mercury' ? 148 : 96
   const craters: { x: number; y: number; z: number; r: number; u: number; v: number }[] = []
   for (let i = 0; i < count; i++) {
     const y = rand() * 2 - 1
@@ -656,7 +776,8 @@ export class SolarSphereRenderer {
     const config = BODY_CONFIG[id]
     if (!config || !this.init() || !this.gl || !this.canvas || !this.program) return false
     const gl = this.gl
-    const size = Math.max(24, Math.min(720, Math.ceil(r * 2 * (detail ? 1.35 : 1.15))))
+    const dprScale = typeof window !== 'undefined' ? Math.max(1.85, Math.min(2.2, window.devicePixelRatio || 1)) : 1.85
+    const size = Math.max(24, Math.min(detail ? 1152 : 512, Math.ceil(r * 2 * (detail ? dprScale : 1.15))))
     const key = [
       id,
       size,

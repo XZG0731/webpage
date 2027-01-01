@@ -14,7 +14,7 @@ export const galleryItems: readonly GalleryItem[] = [
   {
     id: 'nature',
     eyebrow: 'Nature',
-    title: 'Relax',
+    title: 'Astra',
     description: 'Escape into peaceful forests and enjoy the calm beauty of nature.',
     effectTheme: 'nature',
     backdropGradient:
