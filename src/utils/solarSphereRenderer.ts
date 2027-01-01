@@ -7,6 +7,8 @@
  * wavelength-tinted atmospheric limb scattering.
  */
 
+import { getEarthCloudMap, getEarthSurfaceMap } from './solarMaps'
+
 const VERT_SRC = `
 attribute vec2 a_pos;
 void main() {
@@ -44,6 +46,9 @@ uniform float u_atmoStrength;
 uniform vec3 u_palette[5];
 uniform sampler2D u_craterMap;
 uniform float u_hasCraters;
+uniform sampler2D u_surfaceMap;
+uniform sampler2D u_cloudMap;
+uniform float u_hasEarthMap;
 
 float hash31(vec3 p) {
   p = fract(p * 0.1031);
@@ -114,10 +119,12 @@ vec3 ramp5(float t) {
   return mix(u_palette[3], u_palette[4], (t - 0.75) * 4.0);
 }
 
+vec2 sphereUV(vec3 s) {
+  return vec2(atan(s.z, s.x) / (2.0 * PI) + 0.5, asin(clamp(s.y, -1.0, 1.0)) / PI + 0.5);
+}
+
 float craterRelief(vec3 s) {
-  float u = atan(s.z, s.x) / (2.0 * PI) + 0.5;
-  float v = asin(clamp(s.y, -1.0, 1.0)) / PI + 0.5;
-  return (texture2D(u_craterMap, vec2(u, v)).r - 0.5) * u_hasCraters * 0.55;
+  return (texture2D(u_craterMap, sphereUV(s)).r - 0.5) * u_hasCraters * 0.55;
 }
 
 // Returns rgb = albedo, a = height for bump lighting
@@ -139,15 +146,15 @@ vec4 surface(vec3 s, float lat, float lon) {
   // ---- SUN -----------------------------------------------------------------
   if (u_body < 0.5) {
     float boil = u_time * 0.045;
-    float granule = fbm4(s * 22.0 + vec3(boil, -boil * 0.6, boil * 0.4));
-    float cells = vnoise(s * 58.0 + vec3(boil * 1.6, 0.0, 0.0));
+    float granule = fbm4(s * 27.0 + vec3(boil, -boil * 0.6, boil * 0.4));
+    float cells = vnoise(s * 74.0 + vec3(boil * 1.6, 0.0, 0.0));
     float macro = fbm3(s * 4.2 + vec3(0.0, boil * 0.3, 0.0));
-    float lum = granule * 0.5 + cells * 0.2 + macro * 0.3;
-    float spotField = fbm3(s * 5.0 + vec3(w, 0.0) * 0.7);
-    float spot = smoothstep(0.36, 0.27, spotField) * (1.0 - smoothstep(0.45, 0.85, abl));
-    float penumbra = smoothstep(0.44, 0.32, spotField) * (1.0 - smoothstep(0.55, 0.9, abl));
-    lum = mix(lum, 0.14, spot * 0.9);
-    lum = mix(lum, lum * 0.68, (penumbra - spot) * 0.7);
+    float lum = granule * 0.46 + cells * 0.22 + macro * 0.32;
+    float spotField = fbm3(s * 5.4 + vec3(w, 0.0) * 0.7);
+    float spot = smoothstep(0.35, 0.25, spotField) * (1.0 - smoothstep(0.45, 0.85, abl));
+    float penumbra = smoothstep(0.45, 0.31, spotField) * (1.0 - smoothstep(0.55, 0.9, abl));
+    lum = mix(lum, 0.10, spot * 0.94);
+    lum = mix(lum, lum * 0.64, (penumbra - spot) * 0.75);
     vec3 col = ramp5(lum) + vec3(0.28, 0.18, 0.04) * smoothstep(0.62, 0.78, macro) * (1.0 - spot);
     return vec4(col, lum);
   }
@@ -162,60 +169,53 @@ vec4 surface(vec3 s, float lat, float lon) {
     vec3 col = ramp5(v);
     float h = rock * 0.38 + dust * 0.06 + craters;
     if (u_body > 3.5) {
-      // Mars dark basaltic plains, shield volcano and CO2 polar caps
-      float dark = smoothstep(0.54, 0.36, turb);
-      col = mix(col, vec3(0.30, 0.17, 0.13), dark * 0.55);
+      // Mars dark basaltic plains, Valles Marineris, shield volcano and CO2 caps
+      float dark = smoothstep(0.55, 0.35, turb);
+      col = mix(col, vec3(0.28, 0.15, 0.12), dark * 0.62);
+      float canyon = exp(-pow((lat + 0.13 + 0.065 * sin(lon * 3.0) + 0.025 * sin(lon * 7.0)) / 0.032, 2.0))
+        * smoothstep(0.05, 0.55, sin(lon * 1.25 + 0.7));
+      col = mix(col, vec3(0.26, 0.11, 0.08), canyon * 0.42);
+      h -= canyon * 0.11;
       float shield = exp(-pow(acos(clamp(dot(s, normalize(vec3(0.62, 0.28, 0.73))), -1.0, 1.0)) / 0.22, 2.0));
       col = mix(col, vec3(0.86, 0.52, 0.34), shield * 0.35);
       h += shield * 0.22;
       float iceEdge = 1.29 + (dust - 0.5) * 0.16;
       col = mix(col, vec3(0.96, 0.94, 0.91), smoothstep(iceEdge, iceEdge + 0.08, abl) * 0.92);
     } else {
-      float rays = smoothstep(0.62, 0.82, fine) * smoothstep(0.04, 0.18, craters);
+      float rays = smoothstep(0.60, 0.80, fine) * smoothstep(0.04, 0.18, craters);
       col += vec3(0.16, 0.15, 0.14) * rays;
-      h -= smoothstep(0.72, 0.86, vnoise(s * 44.0)) * 0.02;
+      h -= smoothstep(0.72, 0.86, vnoise(s * 52.0)) * 0.025;
     }
     return vec4(col, h);
   }
 
   // ---- VENUS: sulfuric acid chevrons --------------------------------------
   if (u_body < 2.5) {
-    float chevron = sin(lon * 2.0 + abl * 5.2 + flow * 1.4) * 0.075;
+    float chevron = sin(lon * 2.0 + abl * 5.2 + flow * 1.4) * 0.085;
     float deck = fbm4(vec3(s.x * 2.2 + flow, (s.y + chevron) * 9.5, s.z * 2.2 - flow) + vec3(w, 0.0) * 0.8);
-    float streak = fbm3(vec3(s.x * 4.0, s.y * 21.0 + chevron * 8.0, s.z * 4.0) + vec3(w, 0.0));
-    float v = deck * 0.62 + streak * 0.28 + 0.05 * sin(s.y * 14.0 + w.x * 4.0);
+    float streak = fbm3(vec3(s.x * 4.0, s.y * 23.0 + chevron * 8.0, s.z * 4.0) + vec3(w, 0.0));
+    float v = clamp(deck * 0.58 + streak * 0.32 + 0.08 * sin(s.y * 22.0 + w.x * 5.0), 0.0, 1.0);
     vec3 col = ramp5(v);
     col = mix(col, vec3(0.98, 0.92, 0.76), smoothstep(0.78, 1.15, abl) * 0.35);
     return vec4(col, v * 0.12);
   }
 
-  // ---- EARTH: continents, ocean shelves, clouds & ice ---------------------
+  // ---- EARTH: baked real coastlines, ocean shelves, drifting clouds --------
   if (u_body < 3.5) {
-    float cont = fbm4(s * 1.95 + vec3(w, 0.0) * 0.62);
-    float ridge = ridged3(s * 5.4 + vec3(w, 0.0) * 0.3);
-    float elev = cont + 0.085 * ridge;
-    float landMask = smoothstep(0.505, 0.535, elev);
+    vec2 uv = sphereUV(s);
+    vec4 geo = texture2D(u_surfaceMap, uv);
+    float ridge = ridged3(s * 9.0 + vec3(w, 0.0) * 0.3);
+    float land = mix(smoothstep(0.50, 0.54, fbm4(s * 1.95 + vec3(w, 0.0) * 0.62)), texture2D(u_cloudMap, uv).g, u_hasEarthMap);
+    vec3 ground = mix(vec3(0.018, 0.10, 0.28), geo.rgb, u_hasEarthMap);
 
-    vec3 ocean = mix(vec3(0.012, 0.055, 0.19), vec3(0.025, 0.18, 0.38), smoothstep(0.42, 0.515, elev));
-    ocean = mix(ocean, vec3(0.08, 0.42, 0.54), smoothstep(0.49, 0.525, elev));
+    float cloudU = fract(uv.x + u_time * 0.0014 + u_spin * 0.045);
+    float cl = texture2D(u_cloudMap, vec2(cloudU, uv.y)).r;
+    float wisps = fbm3(vec3(s.x * 6.0 + flow * 0.8, s.y * 8.0, s.z * 6.0) + vec3(w, 0.0) * 0.5);
+    float cloud = clamp(cl * 0.82 + smoothstep(0.58, 0.78, wisps) * 0.28, 0.0, 1.0);
+    cloud *= 0.72 + 0.28 * smoothstep(0.12, 0.82, abs(s.y + 0.08));
 
-    float moisture = fbm3(s * 3.8 + vec3(7.1, 2.4, 9.3));
-    vec3 veg = mix(vec3(0.07, 0.24, 0.10), vec3(0.22, 0.38, 0.14), moisture);
-    float desertBand = smoothstep(0.18, 0.34, abl) * (1.0 - smoothstep(0.48, 0.66, abl));
-    float aridity = clamp(desertBand * (1.0 - moisture * 1.25), 0.0, 1.0);
-    vec3 land = mix(veg, vec3(0.62, 0.51, 0.32), aridity * 0.85);
-    land = mix(land, vec3(0.36, 0.32, 0.28), smoothstep(0.58, 0.68, elev));
-    land = mix(land, vec3(0.88, 0.90, 0.92), smoothstep(0.66, 0.73, elev));
-
-    float iceEdge = 0.78 + (fbm3(s * 6.5) - 0.5) * 0.14;
-    float ice = smoothstep(iceEdge, iceEdge + 0.07, abl);
-    vec3 ground = mix(mix(ocean, land, landMask), vec3(0.92, 0.96, 0.99), ice * 0.95);
-
-    float cl = fbm4(vec3(s.x * 4.0 + flow * 0.5, s.y * 5.0, s.z * 4.0) + vec3(w, 0.0) * 0.85);
-    float cloud = smoothstep(0.50, 0.68, cl * 0.8 + fine * 0.2);
-    cloud *= 0.45 + 0.55 * smoothstep(0.18, 0.85, abs(s.y + 0.12));
-    vec3 col = mix(ground, vec3(0.97, 0.98, 1.0), cloud * 0.86);
-    return vec4(col, landMask * (0.12 + ridge * 0.22) + ice * 0.05 + cloud * 0.06);
+    vec3 col = mix(ground, vec3(0.97, 0.98, 1.0), cloud * 0.78);
+    return vec4(col, land * (0.08 + ridge * 0.24) + cloud * 0.04);
   }
 
   // ---- GAS GIANTS ----------------------------------------------------------
@@ -223,23 +223,40 @@ vec4 surface(vec3 s, float lat, float lon) {
   float h = (band - 0.5) * 0.06;
 
   if (u_body > 4.5 && u_body < 5.5) {
-    // Jupiter Great Red Spot & white ovals
-    vec3 spotDir = normalize(vec3(0.83, -0.31, 0.47));
+    // Fine zonal filaments and turbulent eddies
+    float filament = sin(latW * u_bandFreq * 5.2 + turb * 8.0 + w.x * 2.0);
+    col = mix(col, u_palette[3], smoothstep(0.35, 0.95, filament) * 0.10);
+    col = mix(col, u_palette[0], smoothstep(0.35, 0.95, -filament) * 0.08);
+    // Great Red Spot facing the viewer, with internal spiral bands
+    vec3 spotDir = normalize(vec3(0.28, -0.30, 0.91));
     vec3 sd = s - spotDir * dot(s, spotDir);
     float sx = dot(sd, normalize(vec3(spotDir.z, 0.0, -spotDir.x)));
     float sy = sd.y;
     float spotD = length(vec2(sx / 0.22, sy / 0.115));
     if (spotD < 1.55) {
-      vec3 spotCol = ramp5(0.35 + 0.45 * fbm3(vec3(sx * 20.0, sy * 20.0, turb * 4.0)));
-      col = mix(col, spotCol, 1.0 - smoothstep(0.62, 1.02, spotD));
-      col = mix(col, vec3(0.97, 0.91, 0.80), exp(-pow((spotD - 1.08) / 0.16, 2.0)) * 0.55);
+      float swirl = 0.5 + 0.5 * sin(spotD * 16.0 - atan(sy, sx) * 2.0);
+      vec3 spotCol = mix(vec3(0.58, 0.20, 0.12), vec3(0.94, 0.50, 0.30),
+        swirl * 0.45 + fbm3(vec3(sx * 20.0, sy * 20.0, turb * 4.0)) * 0.55);
+      col = mix(col, spotCol, 1.0 - smoothstep(0.58, 1.02, spotD));
+      col = mix(col, vec3(0.98, 0.94, 0.84), exp(-pow((spotD - 1.08) / 0.15, 2.0)) * 0.70);
     }
+    // White oval storm south of the GRS
+    vec3 ovalDir = normalize(vec3(-0.42, -0.46, 0.78));
+    vec3 od = s - ovalDir * dot(s, ovalDir);
+    float ovalD = length(vec2(dot(od, normalize(vec3(ovalDir.z, 0.0, -ovalDir.x))) / 0.10, od.y / 0.065));
+    col = mix(col, vec3(0.98, 0.95, 0.88), (1.0 - smoothstep(0.55, 1.05, ovalD)) * 0.72);
     col = mix(col, vec3(0.98, 0.94, 0.86), smoothstep(0.92, 0.98, fine) * 0.35);
   } else if (u_body > 5.5 && u_body < 6.5) {
+    float fineBand = 0.5 + 0.5 * sin(latW * 58.0 + turb * 3.0);
+    col = mix(col, u_palette[4], fineBand * 0.11);
+    // Polar hexagonal jet stream
+    float polar = smoothstep(1.10, 1.24, abs(lat));
+    float hex = 0.5 + 0.5 * cos(lon * 6.0 + 0.6);
+    col = mix(col, vec3(0.42, 0.54, 0.58), polar * hex * 0.55);
     col = mix(col, vec3(0.45, 0.50, 0.52), smoothstep(0.92, 1.18, abl) * 0.32);
   } else if (u_body > 7.5) {
     // Neptune Great Dark Spot & methane cirrus
-    vec3 spotDir = normalize(vec3(-0.66, -0.34, 0.67));
+    vec3 spotDir = normalize(vec3(-0.38, -0.34, 0.86));
     vec3 sd = s - spotDir * dot(s, spotDir);
     float sx = dot(sd, normalize(vec3(spotDir.z, 0.0, -spotDir.x)));
     float sy = sd.y;
@@ -285,20 +302,26 @@ void main() {
 
   vec3 col;
   if (u_body < 0.5) {
-    col = albedo * (0.72 + 0.38 * limbDark) + vec3(0.14, 0.07, 0.02) * pow(1.0 - z, 2.0);
+    col = albedo * (0.74 + 0.36 * limbDark)
+      + vec3(0.22, 0.10, 0.02) * pow(1.0 - z, 2.0)
+      + vec3(0.10, 0.05, 0.01) * pow(max(z, 0.0), 6.0);
   } else {
-    col = albedo * (0.045 + 1.02 * diff) * (0.68 + 0.32 * limbDark);
+    col = albedo * (0.075 + 0.99 * diff) * (0.68 + 0.32 * limbDark);
     vec3 H = normalize(L + V);
-    float spec = pow(max(dot(nb, H), 0.0), u_shininess) * u_specMask * terminator;
-    col += vec3(1.0, 0.96, 0.88) * spec * 0.65;
+    float oceanMask = mix(1.0, 1.0 - texture2D(u_cloudMap, sphereUV(s)).g, u_hasEarthMap);
+    float spec = pow(max(dot(nb, H), 0.0), u_shininess) * u_specMask * oceanMask * terminator;
+    col += vec3(1.0, 0.96, 0.88) * spec * 0.68;
     float rim = pow(1.0 - z, 3.0) * smoothstep(-0.32, 0.55, ndl);
     col += u_atmo * rim * u_atmoStrength;
     col += u_atmo * pow(1.0 - z, 4.5) * (1.0 - terminator) * 0.06;
+    float twilight = exp(-pow(ndl / 0.13, 2.0)) * (0.45 + 0.55 * pow(1.0 - z, 1.4));
+    col += vec3(1.0, 0.42, 0.16) * twilight * u_atmoStrength * 0.16;
     if (u_body > 2.5 && u_body < 3.5 && u_detail > 0.5) {
-      float land = smoothstep(0.51, 0.55, fbm4(s * 1.95 + vec3(warp2(s, 1.9, 19.0), 0.0) * 0.62));
-      float habitable = (1.0 - smoothstep(0.62, 0.84, abs(lat))) * land;
-      float cities = smoothstep(0.66, 0.80, fbm3(s * 26.0)) * habitable;
-      col += vec3(1.0, 0.72, 0.34) * cities * (1.0 - terminator) * 0.75;
+      float land = mix(0.0, texture2D(u_cloudMap, sphereUV(s)).g, u_hasEarthMap);
+      float habitable = (1.0 - smoothstep(0.50, 0.70, abs(lat))) * land;
+      float clusters = smoothstep(0.58, 0.78, fbm3(s * 22.0)) * smoothstep(0.46, 0.66, fbm3(s * 8.0));
+      float cities = clusters * habitable;
+      col += vec3(1.0, 0.70, 0.32) * cities * (1.0 - terminator) * 1.05;
     }
   }
 
@@ -340,7 +363,7 @@ const BODY_CONFIG: Record<string, BodyConfig> = {
     palette: [[0.54, 0.36, 0.21], [0.74, 0.55, 0.34], [0.88, 0.72, 0.48], [0.96, 0.86, 0.66], [1.0, 0.96, 0.84]],
   },
   earth: {
-    tilt: 0.409, seed: 19, bandFreq: 12, bandAmp: 0.05, bandWarp: 0.05, bump: 0.55, spec: 0.72, shininess: 46,
+    tilt: 0.409, seed: 19, bandFreq: 12, bandAmp: 0.05, bandWarp: 0.05, bump: 0.22, spec: 0.72, shininess: 46,
     atmo: [0.35, 0.62, 1.0], atmoStrength: 0.44,
     palette: [[0.02, 0.12, 0.30], [0.06, 0.28, 0.46], [0.10, 0.38, 0.20], [0.45, 0.46, 0.30], [0.85, 0.88, 0.90]],
   },
@@ -355,7 +378,7 @@ const BODY_CONFIG: Record<string, BodyConfig> = {
     palette: [[0.42, 0.21, 0.14], [0.68, 0.41, 0.26], [0.86, 0.70, 0.52], [0.96, 0.89, 0.76], [0.78, 0.49, 0.31]],
   },
   saturn: {
-    tilt: 0.466, seed: 67, bandFreq: 21, bandAmp: 0.19, bandWarp: 0.045, bump: 0, spec: 0.08, shininess: 18,
+    tilt: 0.466, seed: 67, bandFreq: 32, bandAmp: 0.13, bandWarp: 0.035, bump: 0, spec: 0.08, shininess: 18,
     atmo: [1.0, 0.86, 0.66], atmoStrength: 0.34,
     palette: [[0.56, 0.42, 0.26], [0.72, 0.58, 0.37], [0.85, 0.74, 0.52], [0.94, 0.87, 0.69], [0.98, 0.94, 0.82]],
   },
@@ -381,8 +404,8 @@ function seeded(seed: number) {
 
 /** Bake crater basins, rims, central peaks and ejecta into a grayscale height map. */
 function makeCraterHeightCanvas(id: string): HTMLCanvasElement {
-  const w = 512
-  const h = 256
+  const w = 1024
+  const h = 512
   const canvas = document.createElement('canvas')
   canvas.width = w
   canvas.height = h
@@ -391,7 +414,7 @@ function makeCraterHeightCanvas(id: string): HTMLCanvasElement {
   const img = ctx.createImageData(w, h)
   const data = img.data
   const rand = seeded(id === 'mercury' ? 90311 : 51707)
-  const count = id === 'mercury' ? 58 : 38
+  const count = id === 'mercury' ? 112 : 76
   const craters: { x: number; y: number; z: number; r: number; u: number; v: number }[] = []
   for (let i = 0; i < count; i++) {
     const y = rand() * 2 - 1
@@ -403,7 +426,7 @@ function makeCraterHeightCanvas(id: string): HTMLCanvasElement {
       x,
       y,
       z,
-      r: 0.035 + Math.pow(rand(), 2.0) * 0.21,
+      r: 0.022 + Math.pow(rand(), 2.4) * 0.19,
       u: Math.atan2(z, x) / (Math.PI * 2) + 0.5,
       v: Math.asin(y) / Math.PI + 0.5,
     })
@@ -494,8 +517,12 @@ export class SolarSphereRenderer {
     palette: null as WebGLUniformLocation | null,
     craterMap: null as WebGLUniformLocation | null,
     hasCraters: null as WebGLUniformLocation | null,
+    surfaceMap: null as WebGLUniformLocation | null,
+    cloudMap: null as WebGLUniformLocation | null,
+    hasEarthMap: null as WebGLUniformLocation | null,
   }
   private craterTextures = new Map<string, WebGLTexture>()
+  private earthTextures = new Map<string, WebGLTexture>()
   private emptyTexture: WebGLTexture | null = null
   private broken = false
   private lastKey = ''
@@ -565,6 +592,9 @@ export class SolarSphereRenderer {
       palette: gl.getUniformLocation(program, 'u_palette[0]'),
       craterMap: gl.getUniformLocation(program, 'u_craterMap'),
       hasCraters: gl.getUniformLocation(program, 'u_hasCraters'),
+      surfaceMap: gl.getUniformLocation(program, 'u_surfaceMap'),
+      cloudMap: gl.getUniformLocation(program, 'u_cloudMap'),
+      hasEarthMap: gl.getUniformLocation(program, 'u_hasEarthMap'),
     }
     const emptyTex = gl.createTexture()
     gl.bindTexture(gl.TEXTURE_2D, emptyTex)
@@ -592,6 +622,22 @@ export class SolarSphereRenderer {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
       this.craterTextures.set(id, tex)
     }
+    return tex
+  }
+
+  private earthTexture(gl: WebGLRenderingContext, key: 'surface' | 'cloud', source: HTMLCanvasElement): WebGLTexture | null {
+    const cached = this.earthTextures.get(key)
+    if (cached) return cached
+    const tex = gl.createTexture()
+    if (!tex) return null
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    this.earthTextures.set(key, tex)
     return tex
   }
 
@@ -655,6 +701,25 @@ export class SolarSphereRenderer {
       gl.bindTexture(gl.TEXTURE_2D, craterTex ?? this.emptyTexture)
       gl.uniform1i(u.craterMap, 0)
       gl.uniform1f(u.hasCraters, craterTex ? 1 : 0)
+      if (id === 'earth') {
+        const surfaceTex = this.earthTexture(gl, 'surface', getEarthSurfaceMap())
+        const cloudTex = this.earthTexture(gl, 'cloud', getEarthCloudMap())
+        gl.activeTexture(gl.TEXTURE1)
+        gl.bindTexture(gl.TEXTURE_2D, surfaceTex ?? this.emptyTexture)
+        gl.uniform1i(u.surfaceMap, 1)
+        gl.activeTexture(gl.TEXTURE2)
+        gl.bindTexture(gl.TEXTURE_2D, cloudTex ?? this.emptyTexture)
+        gl.uniform1i(u.cloudMap, 2)
+        gl.uniform1f(u.hasEarthMap, surfaceTex && cloudTex ? 1 : 0)
+      } else {
+        gl.activeTexture(gl.TEXTURE1)
+        gl.bindTexture(gl.TEXTURE_2D, this.emptyTexture)
+        gl.uniform1i(u.surfaceMap, 1)
+        gl.activeTexture(gl.TEXTURE2)
+        gl.bindTexture(gl.TEXTURE_2D, this.emptyTexture)
+        gl.uniform1i(u.cloudMap, 2)
+        gl.uniform1f(u.hasEarthMap, 0)
+      }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
       this.lastKey = key
     }
@@ -669,6 +734,8 @@ export class SolarSphereRenderer {
     if (!this.gl) return
     for (const tex of this.craterTextures.values()) this.gl.deleteTexture(tex)
     this.craterTextures.clear()
+    for (const tex of this.earthTextures.values()) this.gl.deleteTexture(tex)
+    this.earthTextures.clear()
     if (this.program) this.gl.deleteProgram(this.program)
     this.gl = null
     this.program = null

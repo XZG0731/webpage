@@ -2,6 +2,9 @@ export interface SolarBody {
   id: string
   name: string
   englishName: string
+  /** External encyclopedia entries */
+  baikeUrl: string
+  wikiUrl: string
   category: string
   tagline: string
   description: string
@@ -41,11 +44,19 @@ export interface SolarBody {
   moons?: readonly { name: string; radius: number; orbit: number; period: number; color: string }[]
 }
 
+function encyclopediaUrls(name: string) {
+  return {
+    baikeUrl: `https://baike.baidu.com/item/${encodeURIComponent(name)}`,
+    wikiUrl: `https://zh.wikipedia.org/wiki/${encodeURIComponent(name)}`,
+  }
+}
+
 export const SOLAR_BODIES: readonly SolarBody[] = [
   {
     id: 'sun',
     name: '太阳',
     englishName: 'Sun',
+    ...encyclopediaUrls('太阳'),
     category: 'G2V 主序恒星',
     tagline: '太阳系的心脏，占系统总质量的 99.86%',
     description:
@@ -76,6 +87,7 @@ export const SOLAR_BODIES: readonly SolarBody[] = [
     id: 'mercury',
     name: '水星',
     englishName: 'Mercury',
+    ...encyclopediaUrls('水星'),
     category: '类地行星',
     tagline: '离太阳最近、公转最快的岩石世界',
     description:
@@ -106,6 +118,7 @@ export const SOLAR_BODIES: readonly SolarBody[] = [
     id: 'venus',
     name: '金星',
     englishName: 'Venus',
+    ...encyclopediaUrls('金星'),
     category: '类地行星',
     tagline: '被浓密硫酸云包裹的炽热星球',
     description:
@@ -136,6 +149,7 @@ export const SOLAR_BODIES: readonly SolarBody[] = [
     id: 'earth',
     name: '地球',
     englishName: 'Earth',
+    ...encyclopediaUrls('地球'),
     category: '类地行星',
     tagline: '目前已知唯一孕育生命的蓝色绿洲',
     description:
@@ -167,6 +181,7 @@ export const SOLAR_BODIES: readonly SolarBody[] = [
     id: 'mars',
     name: '火星',
     englishName: 'Mars',
+    ...encyclopediaUrls('火星'),
     category: '类地行星',
     tagline: '覆盖氧化铁尘埃的红色星球',
     description:
@@ -201,6 +216,7 @@ export const SOLAR_BODIES: readonly SolarBody[] = [
     id: 'jupiter',
     name: '木星',
     englishName: 'Jupiter',
+    ...encyclopediaUrls('木星'),
     category: '气态巨行星',
     tagline: '太阳系最大的行星，一颗失败的恒星',
     description:
@@ -237,6 +253,7 @@ export const SOLAR_BODIES: readonly SolarBody[] = [
     id: 'saturn',
     name: '土星',
     englishName: 'Saturn',
+    ...encyclopediaUrls('土星'),
     category: '气态巨行星',
     tagline: '佩戴冰环冠冕的轻盈巨行星',
     description:
@@ -272,6 +289,7 @@ export const SOLAR_BODIES: readonly SolarBody[] = [
     id: 'uranus',
     name: '天王星',
     englishName: 'Uranus',
+    ...encyclopediaUrls('天王星'),
     category: '冰巨星',
     tagline: '几乎横躺着绕太阳滚动的淡青色冰巨星',
     description:
@@ -303,6 +321,7 @@ export const SOLAR_BODIES: readonly SolarBody[] = [
     id: 'neptune',
     name: '海王星',
     englishName: 'Neptune',
+    ...encyclopediaUrls('海王星'),
     category: '冰巨星',
     tagline: '太阳系最遥远、风暴最狂暴的深蓝行星',
     description:

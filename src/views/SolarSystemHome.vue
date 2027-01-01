@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Clock,
   Compass,
+  ExternalLink,
   Globe2,
   Home,
   Info,
@@ -189,20 +190,28 @@ function seeded(seed: number) {
   }
 }
 const rng = seeded(20260101)
-const stars = Array.from({ length: 260 }, () => ({
+const stars = Array.from({ length: 440 }, () => ({
   x: rng(),
   y: rng(),
-  r: 0.35 + rng() * 1.35,
-  alpha: 0.18 + rng() * 0.72,
+  r: 0.3 + rng() * 1.35,
+  alpha: 0.16 + rng() * 0.74,
   phase: rng() * Math.PI * 2,
   tint: rng(),
+  flare: rng() > 0.965,
 }))
-const asteroids = Array.from({ length: 190 }, () => ({
+const asteroids = Array.from({ length: 420 }, () => ({
   a: 2.1 + rng() * 1.25,
   ang: rng() * Math.PI * 2,
   speed: 0.0022 + rng() * 0.0018,
-  size: 0.5 + rng() * 1.1,
-  alpha: 0.16 + rng() * 0.38,
+  size: 0.4 + rng() * 1.0,
+  alpha: 0.14 + rng() * 0.38,
+}))
+const kuiper = Array.from({ length: 160 }, () => ({
+  a: 31 + rng() * 9,
+  ang: rng() * Math.PI * 2,
+  speed: 0.0004 + rng() * 0.0003,
+  size: 0.35 + rng() * 0.75,
+  alpha: 0.08 + rng() * 0.18,
 }))
 const craters = Array.from({ length: 16 }, () => ({
   x: (rng() - 0.5) * 1.45,
@@ -243,16 +252,57 @@ function drawBackground(c: CanvasRenderingContext2D, w: number, h: number, t: nu
     c.fillRect(0, 0, w, h)
   }
 
+  // Diagonal galactic band with dark dust lanes
+  c.save()
+  c.translate(w * 0.5, h * 0.5)
+  c.rotate(-0.42)
+  const bandW = Math.max(w, h) * 1.35
+  const bandH = Math.max(w, h) * 0.3
+  const milky = c.createLinearGradient(0, -bandH, 0, bandH)
+  milky.addColorStop(0, 'rgba(120, 140, 210, 0)')
+  milky.addColorStop(0.32, 'rgba(140, 158, 220, 0.045)')
+  milky.addColorStop(0.5, 'rgba(206, 202, 236, 0.078)')
+  milky.addColorStop(0.68, 'rgba(136, 142, 208, 0.042)')
+  milky.addColorStop(1, 'rgba(120, 140, 210, 0)')
+  c.fillStyle = milky
+  c.fillRect(-bandW, -bandH, bandW * 2, bandH * 2)
+  for (const [offset, thick, alpha] of [
+    [-0.035, 0.028, 0.26],
+    [0.055, 0.022, 0.18],
+  ] as const) {
+    const lane = c.createLinearGradient(0, (offset - thick) * bandH, 0, (offset + thick) * bandH)
+    lane.addColorStop(0, 'rgba(2, 3, 10, 0)')
+    lane.addColorStop(0.5, `rgba(2, 3, 10, ${alpha})`)
+    lane.addColorStop(1, 'rgba(2, 3, 10, 0)')
+    c.fillStyle = lane
+    c.fillRect(-bandW, (offset - thick) * bandH, bandW * 2, thick * 2 * bandH)
+  }
+  c.restore()
+
   c.save()
   c.globalCompositeOperation = 'lighter'
   for (const st of stars) {
     const twinkle = 0.72 + 0.28 * Math.sin(t * 1.35 + st.phase)
+    const sx = st.x * w
+    const sy = st.y * h
     c.globalAlpha = st.alpha * twinkle
-    c.fillStyle =
-      st.tint > 0.86 ? '#ffd6b0' : st.tint < 0.14 ? '#a8d0ff' : '#f5f7ff'
+    const color = st.tint > 0.86 ? '#ffd6b0' : st.tint < 0.14 ? '#a8d0ff' : '#f5f7ff'
+    c.fillStyle = color
     c.beginPath()
-    c.arc(st.x * w, st.y * h, st.r, 0, Math.PI * 2)
+    c.arc(sx, sy, st.r, 0, Math.PI * 2)
     c.fill()
+    if (st.flare) {
+      c.globalAlpha = st.alpha * twinkle * 0.45
+      c.strokeStyle = color
+      c.lineWidth = 0.6
+      const len = st.r * 4.5
+      c.beginPath()
+      c.moveTo(sx - len, sy)
+      c.lineTo(sx + len, sy)
+      c.moveTo(sx, sy - len)
+      c.lineTo(sx, sy + len)
+      c.stroke()
+    }
   }
   c.restore()
 }
@@ -531,32 +581,45 @@ function drawPlanetBody(
   c.arc(x, y, glowR, 0, Math.PI * 2)
   c.fill()
   if (isSun) {
-    // Soft tapered coronal plumes instead of hard radial lines
-    const plumeCount = detailed ? 26 : 14
+    // Layered inner corona + gently curved streamers (no hard radial wedges)
+    const inner = c.createRadialGradient(x, y, r * 0.88, x, y, r * 1.9)
+    inner.addColorStop(0, 'rgba(255, 184, 88, 0.30)')
+    inner.addColorStop(0.38, 'rgba(255, 140, 48, 0.13)')
+    inner.addColorStop(1, 'rgba(255, 96, 24, 0)')
+    c.fillStyle = inner
+    c.beginPath()
+    c.arc(x, y, r * 1.9, 0, Math.PI * 2)
+    c.fill()
+    const outer = c.createRadialGradient(x, y, r * 1.2, x, y, r * 2.7)
+    outer.addColorStop(0, 'rgba(255, 158, 64, 0.12)')
+    outer.addColorStop(0.55, 'rgba(255, 116, 36, 0.04)')
+    outer.addColorStop(1, 'rgba(255, 90, 20, 0)')
+    c.fillStyle = outer
+    c.beginPath()
+    c.arc(x, y, r * 2.7, 0, Math.PI * 2)
+    c.fill()
+    const plumeCount = detailed ? 44 : 24
     for (let i = 0; i < plumeCount; i++) {
-      const a = (i / plumeCount) * Math.PI * 2 + t * (i % 2 ? 0.045 : -0.032)
-      const len = r * (1.2 + 0.32 * Math.pow(0.5 + 0.5 * Math.sin(t * 1.1 + i * 2.3), 2))
-      const spread = (Math.PI * 2 / plumeCount) * (0.15 + 0.1 * Math.sin(i * 3.7))
-      const px = x + Math.cos(a) * r * 0.95
-      const py = y + Math.sin(a) * r * 0.95
-      const tx = x + Math.cos(a) * len
-      const ty = y + Math.sin(a) * len
-      const g = c.createLinearGradient(px, py, tx, ty)
-      g.addColorStop(0, 'rgba(255, 196, 96, 0.2)')
-      g.addColorStop(0.45, 'rgba(255, 148, 52, 0.09)')
+      const a = (i / plumeCount) * Math.PI * 2 + t * (i % 2 ? 0.03 : -0.02)
+      const wave = 0.5 + 0.5 * Math.sin(t * 0.9 + i * 2.3)
+      const len = r * (1.1 + 0.28 * wave * wave)
+      const spread = ((Math.PI * 2) / plumeCount) * (0.55 + 0.18 * Math.sin(i * 3.7))
+      const g = c.createRadialGradient(x, y, r * 0.9, x, y, len)
+      g.addColorStop(0, 'rgba(255, 208, 120, 0.10)')
+      g.addColorStop(0.5, 'rgba(255, 146, 52, 0.04)')
       g.addColorStop(1, 'rgba(255, 110, 30, 0)')
       c.fillStyle = g
       c.beginPath()
       c.moveTo(x + Math.cos(a - spread) * r * 0.96, y + Math.sin(a - spread) * r * 0.96)
       c.quadraticCurveTo(
-        x + Math.cos(a - spread * 0.25) * (r + len) * 0.5,
-        y + Math.sin(a - spread * 0.25) * (r + len) * 0.5,
-        tx,
-        ty,
+        x + Math.cos(a - spread * 0.4 + 0.07) * (r + len) * 0.55,
+        y + Math.sin(a - spread * 0.4 + 0.07) * (r + len) * 0.55,
+        x + Math.cos(a) * len,
+        y + Math.sin(a) * len,
       )
       c.quadraticCurveTo(
-        x + Math.cos(a + spread * 0.25) * (r + len) * 0.5,
-        y + Math.sin(a + spread * 0.25) * (r + len) * 0.5,
+        x + Math.cos(a + spread * 0.4 - 0.07) * (r + len) * 0.55,
+        y + Math.sin(a + spread * 0.4 - 0.07) * (r + len) * 0.55,
         x + Math.cos(a + spread) * r * 0.96,
         y + Math.sin(a + spread) * r * 0.96,
       )
@@ -564,17 +627,17 @@ function drawPlanetBody(
       c.fill()
     }
     if (detailed) {
-      for (let i = 0; i < 4; i++) {
-        const a = i * 1.61 + t * 0.05
-        c.strokeStyle = 'rgba(255, 152, 68, 0.38)'
-        c.lineWidth = Math.max(0.8, r * 0.011)
+      for (let i = 0; i < 6; i++) {
+        const a = i * 1.07 + t * 0.045
+        c.strokeStyle = i % 2 ? 'rgba(255, 152, 68, 0.36)' : 'rgba(255, 218, 140, 0.32)'
+        c.lineWidth = Math.max(0.7, r * 0.009)
         c.beginPath()
         c.arc(
           x + Math.cos(a) * r * 0.99,
           y + Math.sin(a) * r * 0.99,
-          r * (0.085 + 0.025 * Math.sin(t * 1.3 + i)),
-          a - 0.95,
-          a + 0.95,
+          r * (0.06 + 0.028 * Math.sin(t * 1.3 + i)),
+          a - 0.9,
+          a + 0.9,
         )
         c.stroke()
       }
@@ -607,18 +670,20 @@ function drawPlanetBody(
     }
   }
   if (!isSun && body.rings && detailed) {
-    // Ring shadow cast onto the globe
+    // Ring shadow cast onto the globe, shifting with the Sun direction
     c.save()
     c.beginPath()
     c.arc(0, 0, r, 0, Math.PI * 2)
     c.clip()
     c.rotate(body.rings.tilt)
-    const shadow = c.createLinearGradient(0, -r * 0.42, 0, r * 0.05)
+    const shift = Math.cos(lightAngle - body.rings.tilt) * r * 0.12
+    const shadow = c.createLinearGradient(0, -r * 0.44 + shift, 0, r * 0.08 + shift)
     shadow.addColorStop(0, 'rgba(4, 6, 18, 0)')
-    shadow.addColorStop(0.5, 'rgba(4, 6, 18, 0.42)')
+    shadow.addColorStop(0.45, 'rgba(4, 6, 18, 0.46)')
+    shadow.addColorStop(0.62, 'rgba(4, 6, 18, 0.28)')
     shadow.addColorStop(1, 'rgba(4, 6, 18, 0)')
     c.fillStyle = shadow
-    c.fillRect(-r * 1.2, -r * 0.42, r * 2.4, r * 0.47)
+    c.fillRect(-r * 1.2, -r * 0.44 + shift, r * 2.4, r * 0.52)
     c.restore()
   }
   c.restore()
@@ -637,27 +702,56 @@ function drawRings(
 ) {
   const rings = body.rings
   if (!rings) return
+  const isSaturn = body.id === 'saturn'
   c.save()
   c.translate(x, y)
   c.rotate(rings.tilt)
+  c.scale(1, 0.28)
   const start = half === 'rear' ? Math.PI : 0
   const end = half === 'rear' ? Math.PI * 2 : Math.PI
-  const steps = 20
+  const inner = rings.inner * r
+  const outer = rings.outer * r
+  const span = outer - inner
+
+  // Continuous radial ring sheet with Cassini / Encke divisions
+  const sheet = c.createRadialGradient(0, 0, inner, 0, 0, outer)
+  if (isSaturn) {
+    sheet.addColorStop(0, 'rgba(150, 130, 98, 0.05)')
+    sheet.addColorStop(0.15, 'rgba(226, 204, 162, 0.30)')
+    sheet.addColorStop(0.46, 'rgba(250, 234, 196, 0.58)')
+    sheet.addColorStop(0.60, 'rgba(214, 194, 154, 0.22)')
+    sheet.addColorStop(0.615, 'rgba(0, 0, 0, 0)')
+    sheet.addColorStop(0.67, 'rgba(218, 200, 166, 0.36)')
+    sheet.addColorStop(0.92, 'rgba(198, 182, 152, 0.30)')
+    sheet.addColorStop(0.935, 'rgba(0, 0, 0, 0)')
+    sheet.addColorStop(0.96, 'rgba(188, 172, 146, 0.22)')
+    sheet.addColorStop(1, 'rgba(120, 110, 95, 0)')
+  } else {
+    sheet.addColorStop(0, 'rgba(140, 200, 215, 0.04)')
+    sheet.addColorStop(0.4, 'rgba(176, 224, 232, 0.24)')
+    sheet.addColorStop(0.7, 'rgba(150, 205, 220, 0.18)')
+    sheet.addColorStop(1, 'rgba(120, 180, 200, 0)')
+  }
+  c.globalAlpha = half === 'rear' ? 0.58 : 0.95
+  c.fillStyle = sheet
+  c.beginPath()
+  c.arc(0, 0, outer, start, end)
+  c.arc(0, 0, inner, end, start, true)
+  c.closePath()
+  c.fill()
+
+  // Fine concentric ringlets over the continuous sheet
+  const steps = isSaturn ? 38 : 14
   for (let i = 0; i < steps; i++) {
     const f = i / (steps - 1)
-    // Cassini division and Encke gap on Saturn
-    if (body.id === 'saturn' && ((f > 0.56 && f < 0.65) || (f > 0.87 && f < 0.895))) continue
-    const rr = r * (rings.inner + (rings.outer - rings.inner) * f)
-    c.strokeStyle = rings.color
-    const fine = 0.68 + 0.22 * Math.sin(i * 1.9 + 0.4) + 0.1 * Math.sin(i * 5.3)
-    c.globalAlpha =
-      (half === 'rear' ? 0.28 : 0.72) *
-      Math.max(0.25, fine) *
-      (1 - Math.abs(f - 0.42) * 0.28) *
-      (f < 0.14 ? 0.55 : 1)
-    c.lineWidth = Math.max(0.5, r * (0.02 + (i % 4 === 0 ? 0.012 : 0)))
+    if (isSaturn && ((f > 0.605 && f < 0.67) || (f > 0.93 && f < 0.95))) continue
+    const rr = inner + span * f
+    const fine = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(i * 2.7 + 0.6), 1.4)
+    c.globalAlpha = (half === 'rear' ? 0.16 : 0.38) * fine
+    c.strokeStyle = isSaturn && i % 5 === 0 ? 'rgba(255, 246, 222, 0.72)' : rings.color
+    c.lineWidth = Math.max(0.4, r * (0.004 + (i % 6 === 0 ? 0.006 : 0)))
     c.beginPath()
-    c.ellipse(0, 0, rr, rr * 0.28, 0, start, end)
+    c.arc(0, 0, rr, start, end)
     c.stroke()
   }
   c.restore()
@@ -693,21 +787,39 @@ function drawMoons(
   }
 }
 
+const INNER_EDGE_AU = 1.6
+const OUTER_EDGE_AU = 30.069
+
+/** Piecewise radial scale: expands the inner planets instead of crowding them. */
+function orbitRadiusPx(au: number, maxR: number): number {
+  if (au <= 0) return 0
+  const base = 0.1
+  const innerSpan = 0.44
+  if (au <= INNER_EDGE_AU) {
+    return maxR * (base + innerSpan * (1 - base) * Math.pow(au / INNER_EDGE_AU, 0.72))
+  }
+  const t = Math.min(1, (au - INNER_EDGE_AU) / (OUTER_EDGE_AU - INNER_EDGE_AU))
+  const split = base + innerSpan * (1 - base)
+  return maxR * (split + (1 - split) * Math.pow(t, 0.62))
+}
+
 function projectOverview(
   xAu: number,
   yAu: number,
   zAu: number,
   cx: number,
   cy: number,
-  auScale: number,
+  maxR: number,
 ): { x: number; y: number } {
+  const au = Math.hypot(xAu, yAu)
+  const scale = au > 0.00001 ? orbitRadiusPx(au, maxR) / au : 0
   const ca = Math.cos(viewAngle.value)
   const sa = Math.sin(viewAngle.value)
-  const rx = xAu * ca - yAu * sa
-  const ry = xAu * sa + yAu * ca
+  const rx = xAu * scale * ca - yAu * scale * sa
+  const ry = xAu * scale * sa + yAu * scale * ca
   return {
-    x: cx + rx * auScale,
-    y: cy + ry * auScale * viewTilt.value - zAu * auScale * 0.1,
+    x: cx + rx,
+    y: cy + ry * viewTilt.value - zAu * scale * 0.1,
   }
 }
 
@@ -716,7 +828,7 @@ function drawOrbitPath(
   body: SolarBody,
   cx: number,
   cy: number,
-  auScale: number,
+  maxR: number,
   t: number,
 ) {
   const el = body.elements
@@ -745,7 +857,7 @@ function drawOrbitPath(
     const x = r * (Math.cos(O) * Math.cos(u) - Math.sin(O) * Math.sin(u) * Math.cos(inc))
     const y = r * (Math.sin(O) * Math.cos(u) + Math.cos(O) * Math.sin(u) * Math.cos(inc))
     const z = r * Math.sin(u) * Math.sin(inc)
-    const pt = projectOverview(x, y, z, cx, cy, auScale)
+    const pt = projectOverview(x, y, z, cx, cy, maxR)
     if (i === 0) c.moveTo(pt.x, pt.y)
     else c.lineTo(pt.x, pt.y)
   }
@@ -817,12 +929,9 @@ function overviewTargetFor(id: string) {
   const cx = cssW * 0.5
   const cy = cssH * 0.5 + (isNarrow.value ? 22 : 14)
   const baseMaxR = minDim * (isNarrow.value ? 0.4 : 0.44)
-  const outerR = focusInner.value
-    ? baseMaxR / (Math.pow(1.524, 0.35) / Math.pow(30.069, 0.35))
-    : baseMaxR
-  const auScale = (outerR * zoom.value) / Math.pow(30.069, 0.35)
+  const maxR = (focusInner.value ? baseMaxR * 1.85 : baseMaxR) * zoom.value
   const pos = computeOrbitPosition(body, simTimeMs)
-  const pt = projectOverview(pos.x, pos.y, pos.z, cx, cy, auScale)
+  const pt = projectOverview(pos.x, pos.y, pos.z, cx, cy, maxR)
   const r =
     body.id === 'sun'
       ? Math.max(10, Math.min(22, minDim * 0.024) * zoom.value)
@@ -897,25 +1006,26 @@ function drawOverview(c: CanvasRenderingContext2D, w: number, h: number, t: numb
   const cx = w * 0.5
   const cy = h * 0.5 + (isNarrow.value ? 22 : 14)
   const baseMaxR = minDim * (isNarrow.value ? 0.4 : 0.44)
-  const outerR = focusInner.value
-    ? baseMaxR / (Math.pow(1.524, 0.35) / Math.pow(30.069, 0.35))
-    : baseMaxR
-  const maxR = outerR * zoom.value
-  const auScale = maxR / Math.pow(30.069, 0.35)
+  const maxR = (focusInner.value ? baseMaxR * 1.85 : baseMaxR) * zoom.value
   const sunR = Math.max(10, Math.min(22, minDim * 0.024) * zoom.value)
 
-  // Asteroid belt between Mars and Jupiter
+  // Asteroid belt between Mars and Jupiter + faint Kuiper belt beyond Neptune
   c.save()
+  if (!focusInner.value) {
+    for (const kb of kuiper) {
+      const ang = kb.ang + t * kb.speed
+      const pt = projectOverview(Math.cos(ang) * kb.a, Math.sin(ang) * kb.a, 0, cx, cy, maxR)
+      if (pt.x < -10 || pt.x > w + 10 || pt.y < -10 || pt.y > h + 10) continue
+      c.globalAlpha = kb.alpha
+      c.fillStyle = '#9ec6e8'
+      c.beginPath()
+      c.arc(pt.x, pt.y, kb.size, 0, Math.PI * 2)
+      c.fill()
+    }
+  }
   for (const ast of asteroids) {
     const ang = ast.ang + t * ast.speed
-    const pt = projectOverview(
-      Math.cos(ang) * ast.a,
-      Math.sin(ang) * ast.a,
-      0,
-      cx,
-      cy,
-      auScale,
-    )
+    const pt = projectOverview(Math.cos(ang) * ast.a, Math.sin(ang) * ast.a, 0, cx, cy, maxR)
     if (pt.x < -10 || pt.x > w + 10 || pt.y < -10 || pt.y > h + 10) continue
     c.globalAlpha = ast.alpha
     c.fillStyle = '#d6c7b4'
@@ -927,13 +1037,13 @@ function drawOverview(c: CanvasRenderingContext2D, w: number, h: number, t: numb
 
   for (const body of planetBodies.value) {
     if (focusInner.value && body.distanceAu > 2) continue
-    drawOrbitPath(c, body, cx, cy, auScale, t)
+    drawOrbitPath(c, body, cx, cy, maxR, t)
   }
 
   // Sun and planets sorted by depth so rear bodies sit behind the Sun
   const drawList = SOLAR_BODIES.filter((b) => !focusInner.value || b.distanceAu <= 2).map((body) => {
     const pos = computeOrbitPosition(body, simTimeMs)
-    const pt = projectOverview(pos.x, pos.y, pos.z, cx, cy, auScale)
+    const pt = projectOverview(pos.x, pos.y, pos.z, cx, cy, maxR)
     return { body, pos, pt }
   })
   const sunDepth = 0
@@ -944,11 +1054,34 @@ function drawOverview(c: CanvasRenderingContext2D, w: number, h: number, t: numb
     if (body.id === skipPlanetId) continue
     const isSun = body.id === 'sun'
     const r = isSun ? sunR : Math.max(3.2, body.displayRadius * Math.min(1.35, zoom.value * 0.96))
+    const highlighted = hoveredId.value === body.id || selectedId.value === body.id
+
+    // Orbital motion trail behind each planet
+    if (!isSun) {
+      const ex = pt.x - cx
+      const ey = (pt.y - cy) / viewTilt.value
+      const a0 = Math.atan2(ey, ex)
+      const trailR = Math.hypot(ex, ey)
+      c.save()
+      c.translate(cx, cy)
+      c.scale(1, viewTilt.value)
+      for (let k = 0; k < 10; k++) {
+        const f0 = k / 10
+        const f1 = (k + 1) / 10
+        c.strokeStyle = body.lightColor
+        c.globalAlpha = (highlighted ? 0.42 : 0.17) * f1 * f1
+        c.lineWidth = 0.8 + f1
+        c.beginPath()
+        c.arc(0, 0, trailR, a0 - 0.34 + 0.34 * f0, a0 - 0.34 + 0.34 * f1)
+        c.stroke()
+      }
+      c.restore()
+    }
+
     const lightAngle = Math.atan2(cy - pt.y, cx - pt.x)
     drawPlanetBody(c, body, pt.x, pt.y, r, lightAngle, isSun ? t * 0.12 : t * 0.35 + body.distanceAu * 2, t)
     if (!isSun) drawMoons(c, body, pt.x, pt.y, r, t, false)
 
-    const highlighted = hoveredId.value === body.id || selectedId.value === body.id
     if (highlighted) {
       c.save()
       c.strokeStyle = body.lightColor
@@ -961,9 +1094,14 @@ function drawOverview(c: CanvasRenderingContext2D, w: number, h: number, t: numb
     }
     c.save()
     c.textAlign = 'center'
-    c.font = '500 11px system-ui, -apple-system, sans-serif'
-    c.fillStyle = highlighted ? '#ffffff' : 'rgba(208, 220, 244, 0.62)'
+    c.font = highlighted ? '600 12px system-ui, -apple-system, sans-serif' : '500 11px system-ui, -apple-system, sans-serif'
+    c.fillStyle = highlighted ? '#ffffff' : 'rgba(214, 226, 248, 0.78)'
     c.fillText(body.name, pt.x, pt.y + r + 15)
+    if (!isSun && (highlighted || zoom.value > 1.15)) {
+      c.font = '10px system-ui, -apple-system, sans-serif'
+      c.fillStyle = highlighted ? 'rgba(220, 235, 255, 0.72)' : 'rgba(160, 180, 215, 0.44)'
+      c.fillText(`${body.distanceAu} AU`, pt.x, pt.y + r + 27)
+    }
     c.restore()
 
     hitTargets.push({ id: body.id, sx: pt.x, sy: pt.y, r: Math.max(r + 8, 17), drawR: r })
@@ -1287,6 +1425,26 @@ onBeforeUnmount(() => {
         </p>
         <h2>{{ selectedBody.name }} <span>{{ selectedBody.englishName }}</span></h2>
         <p class="solar-detail__tagline">{{ selectedBody.tagline }}</p>
+        <div class="solar-detail__links">
+          <a
+            :href="selectedBody.baikeUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="solar-encyclopedia-link"
+          >
+            <span>百度百科</span>
+            <ExternalLink :size="12" aria-hidden="true" />
+          </a>
+          <a
+            :href="selectedBody.wikiUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="solar-encyclopedia-link"
+          >
+            <span>维基百科</span>
+            <ExternalLink :size="12" aria-hidden="true" />
+          </a>
+        </div>
       </div>
 
       <div class="solar-stat-grid">
@@ -1669,6 +1827,36 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: 0.84rem;
   color: rgba(216, 230, 252, 0.86);
+}
+.solar-detail__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.7rem;
+}
+.solar-encyclopedia-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.3rem 0.62rem;
+  border-radius: 999px;
+  border: 1px solid rgba(143, 214, 255, 0.24);
+  background: rgba(143, 214, 255, 0.07);
+  color: rgba(196, 229, 255, 0.9);
+  font-size: 0.7rem;
+  font-weight: 550;
+  text-decoration: none;
+  transition: background 180ms ease, border-color 180ms ease, color 180ms ease, transform 180ms ease;
+}
+.solar-encyclopedia-link:hover {
+  background: rgba(143, 214, 255, 0.16);
+  border-color: rgba(143, 214, 255, 0.5);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+.solar-encyclopedia-link:focus-visible {
+  outline: 2px solid #8fd6ff;
+  outline-offset: 2px;
 }
 
 .solar-stat-grid {
