@@ -2450,7 +2450,7 @@ function renderTechnologyTechOverlay(
     const y2 = my * cosX - z1 * sinX
     const z2 = my * sinX + z1 * cosX
 
-    const depth = fov / (fov + z2 + spread * 0.95)
+    const depth = Math.max(0.16, fov / Math.max(fov * 0.28, fov + z2 + spread * 0.95))
     const sx = cx + x1 * depth
     const sy = cy + y2 * depth
     proj.push({ n, sx, sy, z: z2, depth, neighbors: [] })
@@ -2753,8 +2753,8 @@ function renderTechnologyTechOverlay(
 
   // 7. Expanding Energy Resonance Pulse Waves + Click Overdrive Shockwave
   for (let pIdx = 0; pIdx < 2; pIdx++) {
-    const prog = (t * 0.24 + pIdx * 0.5) % 1
-    const rPulse = 12 + prog * minDim * 0.52
+    const prog = (((t * 0.24 + pIdx * 0.5) % 1) + 1) % 1
+    const rPulse = Math.max(0.5, 12 + prog * minDim * 0.52)
     const alpha = (1 - prog) * (1 - prog) * 0.42 * glow
     c.strokeStyle = pIdx === 0 ? `rgba(34, 211, 238, ${alpha})` : `rgba(236, 72, 153, ${alpha * 0.85})`
     c.lineWidth = 1.4
@@ -3034,7 +3034,7 @@ function drawSunsetBuoy(
   t: number,
   sunSide: -1 | 1,
 ) {
-  const s = scale
+  const s = Math.max(0.1, Math.abs(scale))
   const bob = Math.sin(t * 1.75 + 0.6) * 2.1 * s
   const tilt = Math.sin(t * 1.22 + 0.4) * 0.052 + Math.sin(t * 0.53) * 0.016
   const flash = Math.pow(Math.max(0, Math.sin(t * 2.35 + 0.4)), 16)
@@ -3070,8 +3070,8 @@ function drawSunsetBuoy(
   c.globalCompositeOperation = 'lighter'
   // Expanding elliptical swell rings around the waterline
   for (let r = 0; r < 3; r++) {
-    const phase = (t * 0.42 + r / 3) % 1
-    const rx = (13.5 + phase * 32) * s
+    const phase = (((t * 0.42 + r / 3) % 1) + 1) % 1
+    const rx = Math.max(0.5, (13.5 + phase * 32) * s)
     const ry = (3.1 + phase * 7.6) * s
     c.strokeStyle = `rgba(255, 194, 124, ${(1 - phase) * 0.42})`
     c.lineWidth = Math.max(0.7, (1 - phase) * 1.25 * s)

@@ -19,6 +19,7 @@ export const galleryItems: readonly GalleryItem[] = [
     effectTheme: 'nature',
     backdropGradient:
       'radial-gradient(circle at 50% 48%, rgba(89, 219, 238, 0.22), rgba(252, 115, 191, 0.14) 38%, transparent 65%), linear-gradient(160deg, #030308 0%, #0b0818 52%, #04040a 100%)',
+    destination: '#/solar',
   },
   {
     id: 'technology',

@@ -7,6 +7,7 @@ import { galleryItems, type GalleryItem } from '@/data/gallery'
 const loadHistoryHome = () => import('@/views/HistoryHome.vue')
 const loadNavigationHome = () => import('@/views/NavigationHome.vue')
 const loadNewsHome = () => import('@/views/NewsHome.vue')
+const loadSolarSystemHome = () => import('@/views/SolarSystemHome.vue')
 const loadTechHome = () => import('@/views/TechHome.vue')
 
 // Desktop WebGL/Canvas gallery components are lazy-loaded so mobile never downloads or compiles WebGL shaders!
@@ -18,6 +19,7 @@ const HistoryHome = defineAsyncComponent(loadHistoryHome)
 const MonitorHome = defineAsyncComponent(() => import('@/views/MonitorHome.vue'))
 const NavigationHome = defineAsyncComponent(loadNavigationHome)
 const NewsHome = defineAsyncComponent(loadNewsHome)
+const SolarSystemHome = defineAsyncComponent(loadSolarSystemHome)
 const ServicesHome = defineAsyncComponent(() => import('@/views/ServicesHome.vue'))
 const GachaHome = defineAsyncComponent(() => import('@/views/GachaHome.vue'))
 const SudokuHome = defineAsyncComponent(() => import('@/views/SudokuHome.vue'))
@@ -30,6 +32,9 @@ function preloadDestination(destination?: string) {
   if (destination === '#/guide') {
     preloadedDestinations.add(destination)
     void loadNavigationHome()
+  } else if (destination === '#/solar') {
+    preloadedDestinations.add(destination)
+    void loadSolarSystemHome()
   } else if (destination === '#/history') {
     preloadedDestinations.add(destination)
     void loadHistoryHome()
@@ -128,28 +133,39 @@ type AppView =
   | 'breaker'
   | 'tech'
   | 'news'
+  | 'solar'
 
-function parseHash(): { view: AppView; historyEraId: string | null } {
+function parseHash(): {
+  view: AppView
+  historyEraId: string | null
+  solarPlanetId: string | null
+} {
   const path = window.location.hash.replace(/^#\/?/, '').replace(/\/$/, '')
-  if (path === 'guide') return { view: 'guide', historyEraId: null }
-  if (path === 'tech') return { view: 'tech', historyEraId: null }
-  if (path === 'news') return { view: 'news', historyEraId: null }
-  if (path === 'monitor') return { view: 'monitor', historyEraId: null }
-  if (path === 'services') return { view: 'services', historyEraId: null }
-  if (path === 'gacha') return { view: 'gacha', historyEraId: null }
-  if (path === 'sudoku') return { view: 'sudoku', historyEraId: null }
-  if (path === 'breaker') return { view: 'breaker', historyEraId: null }
-  if (path === 'history') return { view: 'history', historyEraId: null }
+  if (path === 'guide') return { view: 'guide', historyEraId: null, solarPlanetId: null }
+  if (path === 'tech') return { view: 'tech', historyEraId: null, solarPlanetId: null }
+  if (path === 'news') return { view: 'news', historyEraId: null, solarPlanetId: null }
+  if (path === 'solar') return { view: 'solar', historyEraId: null, solarPlanetId: null }
+  if (path.startsWith('solar/')) {
+    const planetId = decodeURIComponent(path.slice('solar/'.length))
+    return { view: 'solar', historyEraId: null, solarPlanetId: planetId || null }
+  }
+  if (path === 'monitor') return { view: 'monitor', historyEraId: null, solarPlanetId: null }
+  if (path === 'services') return { view: 'services', historyEraId: null, solarPlanetId: null }
+  if (path === 'gacha') return { view: 'gacha', historyEraId: null, solarPlanetId: null }
+  if (path === 'sudoku') return { view: 'sudoku', historyEraId: null, solarPlanetId: null }
+  if (path === 'breaker') return { view: 'breaker', historyEraId: null, solarPlanetId: null }
+  if (path === 'history') return { view: 'history', historyEraId: null, solarPlanetId: null }
   if (path.startsWith('history/')) {
     const eraId = decodeURIComponent(path.slice('history/'.length))
-    return { view: 'history', historyEraId: eraId || null }
+    return { view: 'history', historyEraId: eraId || null, solarPlanetId: null }
   }
-  return { view: 'gallery', historyEraId: null }
+  return { view: 'gallery', historyEraId: null, solarPlanetId: null }
 }
 
 const initialRoute = parseHash()
 const currentView = ref<AppView>(initialRoute.view)
 const historyEraId = ref<string | null>(initialRoute.historyEraId)
+const solarPlanetId = ref<string | null>(initialRoute.solarPlanetId)
 const guidePortalElement = ref<HTMLElement | null>(null)
 const guidePortalVisible = ref(false)
 const guideLaunching = ref(false)
@@ -163,6 +179,11 @@ function selectPanel(index: number) {
 
   const item = galleryItems[index]
   if (!item) return
+
+  if (item.destination === '#/solar') {
+    openDestination(index, 'solar', '#/solar')
+    return
+  }
 
   if (item.destination === '#/guide') {
     openDestination(index, 'guide', '#/guide')
@@ -205,11 +226,20 @@ function syncViewFromHash() {
   const route = parseHash()
   currentView.value = route.view
   historyEraId.value = route.historyEraId
+  solarPlanetId.value = route.solarPlanetId
 }
 
 function handleHistoryEraChange(eraId: string | null) {
   historyEraId.value = eraId
   const nextHash = eraId ? `#/history/${encodeURIComponent(eraId)}` : '#/history'
+  if (window.location.hash !== nextHash) {
+    window.location.hash = nextHash
+  }
+}
+
+function handleSolarPlanetChange(planetId: string | null) {
+  solarPlanetId.value = planetId
+  const nextHash = planetId ? `#/solar/${encodeURIComponent(planetId)}` : '#/solar'
   if (window.location.hash !== nextHash) {
     window.location.hash = nextHash
   }
@@ -226,6 +256,9 @@ function commitDestinationView(targetView: AppView, targetHash: string) {
   currentView.value = targetView
   if (targetView !== 'history') {
     historyEraId.value = null
+  }
+  if (targetView !== 'solar') {
+    solarPlanetId.value = null
   }
 }
 
@@ -297,19 +330,28 @@ async function openDestination(panelIndex: number, targetView: AppView, targetHa
   portal.style.opacity = '0'
 
   const isWarpTransition =
-    targetView === 'history' || targetView === 'guide' || targetView === 'tech' || targetView === 'news'
+    targetView === 'history' ||
+    targetView === 'guide' ||
+    targetView === 'tech' ||
+    targetView === 'news' ||
+    targetView === 'solar'
   const expandDuration =
     targetView === 'tech'
       ? 1650
-      : targetView === 'history'
-        ? 720
-        : targetView === 'guide' || targetView === 'news'
-          ? 680
-          : 520
+      : targetView === 'solar'
+        ? 980
+        : targetView === 'history'
+          ? 720
+          : targetView === 'guide' || targetView === 'news'
+            ? 680
+            : 520
   const endScale =
     targetView === 'guide'
       ? 'scale(1.16)'
-      : targetView === 'history' || targetView === 'tech' || targetView === 'news'
+      : targetView === 'history' ||
+          targetView === 'tech' ||
+          targetView === 'news' ||
+          targetView === 'solar'
         ? 'scale(1.14)'
         : 'scale(1.01)'
 
@@ -438,7 +480,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <NavigationHome v-if="currentView === 'guide'" @back="closeGuide" />
+  <SolarSystemHome
+    v-if="currentView === 'solar'"
+    :initial-planet-id="solarPlanetId"
+    @back="closeGuide"
+    @planet-change="handleSolarPlanetChange"
+  />
+  <NavigationHome v-else-if="currentView === 'guide'" @back="closeGuide" />
   <TechHome v-else-if="currentView === 'tech'" @back="closeGuide" />
   <NewsHome v-else-if="currentView === 'news'" @back="closeGuide" />
   <HistoryHome
