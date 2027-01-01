@@ -86,7 +86,7 @@ float starLayer(vec2 uv, float scale, float density, float t) {
 `
 
 // ----------------------------------------------------------------------------
-// 1. NATURE — Ultra-Fine Silky Filament Relativistic Black Hole (Razor Photon Ring + Cyan/Lavender-Rose Halos)
+// 1. NATURE — High-Detail Relativistic Black Hole (Multi-Scale Spiral Filaments, Volumetric Corona, Dual Photon Ring & Lensed Deep Space)
 // ----------------------------------------------------------------------------
 const SHADER_NATURE = `
 precision highp float;
@@ -99,14 +99,17 @@ uniform float uEnergy;
 uniform float uWarp;
 uniform float uZoom;
 
-const float DISK_IN = 2.18;
-const float DISK_OUT = 10.6;
-const int STEPS = 128;
+const float DISK_PLUNGE = 1.62;
+const float DISK_IN = 2.15;
+const float DISK_OUT = 10.8;
+const int STEPS = 144;
 
-const vec3 C_CYAN = vec3(0.35, 0.86, 0.94);     // icy glacier cyan
-const vec3 C_ROSE = vec3(0.86, 0.48, 0.73);     // silky lavender-rose
-const vec3 C_VIOLET = vec3(0.38, 0.22, 0.58);   // deep cosmic violet
-const vec3 C_WHITE = vec3(0.98, 0.99, 1.00);    // incandescent white core
+const vec3 C_CYAN = vec3(0.32, 0.87, 0.96);     // icy glacier cyan
+const vec3 C_ICE = vec3(0.68, 0.95, 1.00);      // crisp electric ice
+const vec3 C_ROSE = vec3(0.88, 0.46, 0.74);     // silky lavender-rose
+const vec3 C_VIOLET = vec3(0.34, 0.19, 0.56);   // deep cosmic violet
+const vec3 C_INDIGO = vec3(0.11, 0.14, 0.34);   // abyssal space indigo
+const vec3 C_WHITE = vec3(0.99, 0.98, 1.00);    // incandescent white core
 
 float hash21(vec2 p) {
   p = fract(p * vec2(234.34, 435.345));
@@ -125,13 +128,25 @@ float vnoise(vec2 p) {
   );
 }
 
-float fbm2(vec2 p) {
+float fbm4(vec2 p) {
   float v = 0.0;
   float a = 0.5;
-  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+  mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
   for (int i = 0; i < 4; i++) {
     v += a * vnoise(p);
-    p = rot * p * 2.03 + vec2(11.7, 5.3);
+    p = rot * p * 2.04 + vec2(11.7, 5.3);
+    a *= 0.5;
+  }
+  return v;
+}
+
+float fbm5(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+  for (int i = 0; i < 5; i++) {
+    v += a * vnoise(p);
+    p = rot * p * 2.03 + vec2(13.1, 7.9);
     a *= 0.5;
   }
   return v;
@@ -141,85 +156,128 @@ vec3 acesTone(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
 
-// Ultra-fine silky concentric orbital filaments on exact disk-plane intersection
+// High-detail sheared spiral accretion disk with MHD filaments, Cassini-like dark lanes,
+// orbiting plasma hotspots, and inner plunging stream
 vec4 shadeFineDisk(vec3 hit, vec3 vel, float t) {
   float hr = length(hit.xz);
   float ang = atan(hit.z, hit.x);
   float rNorm = clamp((hr - DISK_IN) / (DISK_OUT - DISK_IN), 0.0, 1.0);
+  float logR = log(max(hr, 1.0));
 
   // Keplerian differential rotation
-  float omega = 1.95 * pow(hr, -1.35);
+  float omega = 2.05 * pow(hr, -1.38);
   float sa = ang + t * omega;
+  vec2 ringVec = vec2(cos(sa), sin(sa));
 
-  // Multi-scale razor-fine concentric orbital strands (silky Saturn-ring micro-filaments)
-  float warp = fbm2(vec2(cos(sa) * 1.4, sin(sa) * 1.4) + hr * 0.45) * 1.6;
-  float rCoord = hr + warp * 0.14;
+  // Domain-warped sheared spiral turbulence (organic plasma ribbons instead of periodic rings)
+  vec2 swirlUv = ringVec * (1.35 + logR * 0.42) + vec2(logR * 2.6, -logR * 1.8);
+  float warpA = fbm4(swirlUv + vec2(t * 0.04, -t * 0.03));
+  float warpB = fbm4(swirlUv * 2.15 + vec2(warpA * 1.8, -warpA * 1.4));
 
-  float strand1 = 0.5 + 0.5 * sin(rCoord * 15.0 + sa * 1.0);
-  float strand2 = 0.5 + 0.5 * sin(rCoord * 36.0 - sa * 2.0 + warp * 2.2);
-  float strand3 = 0.5 + 0.5 * sin(rCoord * 78.0 + sa * 1.0 - warp * 3.1);
-  float microGrain = vnoise(vec2(hr * 28.0, ang * 6.0 + t * omega * 3.0));
+  // Multi-scale spiral arms + razor-fine silky concentric micro-filaments
+  float spiralPhase = logR * 14.5 - sa * 1.0 + warpA * 2.6;
+  float spiralArm = 0.5 + 0.5 * sin(spiralPhase);
+  float rCoord = hr + (warpA - 0.5) * 0.34 + (warpB - 0.5) * 0.12;
 
-  // Combine into delicate, luminous hair-thin silk ribbons
-  float strands = 0.24
-    + 0.34 * pow(strand1, 1.7)
-    + 0.28 * pow(strand2, 2.2)
-    + 0.22 * pow(strand3, 2.8)
-    + 0.16 * microGrain;
+  float fine1 = 0.5 + 0.5 * sin(rCoord * 16.5 + sa * 1.0 + warpA * 1.7);
+  float fine2 = 0.5 + 0.5 * sin(rCoord * 39.0 - sa * 2.0 + warpB * 3.2);
+  float fine3 = 0.5 + 0.5 * sin(rCoord * 86.0 + sa * 1.0 - warpA * 4.1);
+  float microGrit = vnoise(vec2(hr * 34.0 + warpB * 4.0, ang * 8.0 + t * omega * 2.5));
 
-  // Fine azimuthal plasma streaking
-  float streakAz = 0.65 + 0.35 * fbm2(vec2(cos(sa) * 2.2 + hr * 0.6, sin(sa) * 2.2 - hr * 0.4));
-  strands *= streakAz;
+  // Subtle dark magnetic dust lanes (Cassini-style fine divisions for crisp contrast)
+  float laneMask = 1.0
+    - 0.38 * exp(-pow((hr - 3.35 - (warpA - 0.5) * 0.18) * 6.5, 2.0))
+    - 0.32 * exp(-pow((hr - 5.15 - (warpB - 0.5) * 0.24) * 4.8, 2.0))
+    - 0.24 * exp(-pow((hr - 7.10 + (warpA - 0.5) * 0.30) * 3.4, 2.0));
 
-  // Smooth inner rim & silky elongated outer falloff
-  float innerEdge = smoothstep(DISK_IN, DISK_IN + 0.42, hr);
-  float outerEdge = 1.0 - smoothstep(3.6, DISK_OUT, hr);
-  float density = innerEdge * outerEdge * pow(DISK_IN / hr, 1.35);
+  float strands = 0.16
+    + 0.28 * pow(spiralArm, 1.5)
+    + 0.26 * pow(fine1, 1.8)
+    + 0.24 * pow(fine2, 2.3)
+    + 0.18 * pow(fine3, 3.0)
+    + 0.14 * microGrit;
 
-  // Relativistic Doppler beaming: approaching (right) beams luminous silver-white/cyan,
-  // receding (left) softly dims into ethereal lavender-violet
+  // Azimuthal plasma clumping & tidally sheared orbiting hotspots
+  float azCloud = fbm5(vec2(cos(sa) * 2.4 + logR * 2.2, sin(sa) * 2.4 - logR * 1.7));
+  float streaks = 0.54 + 0.60 * smoothstep(0.20, 0.84, azCloud);
+  float hotSpot = smoothstep(0.68, 0.92, azCloud * (0.68 + 0.32 * fine1)) * (1.0 - rNorm * 0.68);
+  strands = strands * streaks * laneMask + hotSpot * 0.92;
+
+  // Main disk radial profile + faint inner plunging plasma stream between event horizon and ISCO
+  float mainInner = smoothstep(DISK_IN - 0.08, DISK_IN + 0.44, hr);
+  float outerEdge = 1.0 - smoothstep(3.4, DISK_OUT, hr);
+  float mainDensity = mainInner * outerEdge * pow(DISK_IN / max(hr, DISK_IN), 1.30);
+
+  float plungeZone = smoothstep(DISK_PLUNGE, DISK_IN - 0.04, hr) * (1.0 - smoothstep(DISK_IN - 0.05, DISK_IN + 0.38, hr));
+  float plungeSpiral = pow(0.5 + 0.5 * sin(logR * 26.0 - sa * 3.0 + warpA * 3.5), 2.2);
+  float plungeDensity = plungeZone * (0.18 + 0.38 * plungeSpiral) * smoothstep(DISK_PLUNGE, DISK_PLUNGE + 0.24, hr);
+
+  float density = mainDensity + plungeDensity;
+
+  // Relativistic Doppler beaming + frequency shift (keep receding side legible with silky rose-violet threads)
   vec3 tangent = normalize(vec3(-hit.z, 0.0, hit.x));
   float dop = dot(tangent, normalize(vel));
-  float beam = pow(clamp(1.0 + 0.64 * dop, 0.22, 2.15), 2.5);
+  float beam = pow(clamp(1.0 + 0.62 * dop, 0.32, 2.22), 2.35);
 
-  // Reference color grading:
-  // - Bright incandescent silver-white inner core
-  // - Cool glacier-cyan bands across the lower-front equatorial sweep
-  // - Silky lavender-rose / mauve outer lensed rings fading to deep violet
+  // Temperature & spectral grading:
+  // - Incandescent silver-white / electric ice inner rim & hotspots
+  // - Glacier-cyan equatorial sweep on approaching front
+  // - Silky lavender-rose mid-outer ribbons fading into deep cosmic violet
   float frontBias = smoothstep(-0.35, 0.65, -hit.z / max(hr, 0.001));
-  vec3 midTint = mix(C_ROSE, C_CYAN, clamp(frontBias * 0.72 + max(dop, 0.0) * 0.22, 0.0, 1.0));
-  vec3 outerTint = mix(C_VIOLET, C_ROSE, 0.55 + 0.35 * strand1);
+  vec3 innerHot = mix(C_WHITE, C_ICE, clamp(0.28 + max(dop, 0.0) * 0.45, 0.0, 0.72));
+  vec3 midTint = mix(C_ROSE, C_CYAN, clamp(frontBias * 0.68 + max(dop, 0.0) * 0.28, 0.0, 1.0));
+  vec3 outerTint = mix(C_VIOLET, C_ROSE, 0.54 + 0.40 * fine1);
 
-  vec3 col = mix(C_WHITE, midTint, smoothstep(0.03, 0.32, rNorm));
-  col = mix(col, outerTint, smoothstep(0.28, 0.88, rNorm));
-  // Subtle icy-cyan sheen on approaching front edge
-  col = mix(col, C_CYAN, clamp(frontBias * 0.34 * smoothstep(0.15, 0.55, rNorm), 0.0, 0.38));
+  vec3 col = mix(innerHot, midTint, smoothstep(0.02, 0.30, rNorm));
+  col = mix(col, outerTint, smoothstep(0.26, 0.86, rNorm));
+  col = mix(col, C_CYAN, clamp(frontBias * 0.32 * smoothstep(0.12, 0.52, rNorm), 0.0, 0.36));
+  // Subtle redshift on receding limb, blueshift on approaching limb
+  col = mix(col, mix(C_ROSE, C_VIOLET, 0.36), clamp(-dop * 0.38, 0.0, 0.38));
+  col = mix(col, C_WHITE, clamp(hotSpot * 0.72 + max(dop, 0.0) * (1.0 - rNorm) * 0.28, 0.0, 0.78));
+  // Gravitational redshift tint inside plunging region
+  if (hr < DISK_IN) {
+    col = mix(C_VIOLET, C_CYAN, smoothstep(DISK_PLUNGE, DISK_IN, hr) * 0.78);
+  }
 
-  float lum = density * strands * beam * (1.28 + uEnergy * 0.16);
-  float alpha = clamp(density * (0.45 + strands * 0.85) * (0.65 + beam * 0.35), 0.0, 0.94);
+  float lum = density * strands * beam * (1.34 + uEnergy * 0.18);
+  float alpha = clamp(density * (0.44 + strands * 0.86) * (0.64 + beam * 0.36), 0.0, 0.96);
   return vec4(col * lum, alpha);
 }
 
-// Crisp sparse deep-space stars (gravitationally lensed by ray bending)
-vec3 starLayer(vec2 sc, float scale, float thresh, float sharp, float t) {
+// Multi-tier gravitationally lensed deep-space starfield with color temperature diversity
+vec3 starLayer(vec2 sc, float scale, float thresh, float sharp, float t, float seedShift) {
   vec2 cell = floor(sc * scale);
   vec2 cuv = fract(sc * scale);
-  float h = hash21(cell + 19.3);
+  float h = hash21(cell + seedShift);
   if (h < thresh) return vec3(0.0);
-  vec2 pos = vec2(hash21(cell + 7.1), hash21(cell + 3.7));
+  vec2 pos = 0.12 + 0.76 * vec2(hash21(cell + 7.1 + seedShift), hash21(cell + 3.7 + seedShift));
   float d = length(cuv - pos);
-  float s = exp(-d * d * sharp);
-  float tw = 0.72 + 0.28 * sin(t * (0.4 + h * 1.8) + h * 47.0);
-  vec3 tint = mix(vec3(0.86, 0.92, 1.0), mix(C_CYAN, C_ROSE, hash21(cell + 31.4)), 0.32);
-  return tint * s * tw;
+  float core = exp(-d * d * sharp);
+  float halo = exp(-d * d * (sharp * 0.11)) * 0.24;
+  float tw = 0.72 + 0.28 * sin(t * (0.45 + h * 1.9) + h * 53.0);
+  float mag = 0.48 + 0.52 * hash21(cell + 41.2 + seedShift);
+  float temp = hash21(cell + 31.4 + seedShift);
+  vec3 tint = mix(vec3(0.76, 0.89, 1.0), vec3(1.0, 0.92, 0.88), temp);
+  tint = mix(tint, mix(C_CYAN, C_ROSE, temp), 0.30);
+  return tint * (core + halo) * tw * mag;
 }
 
 vec3 deepSpace(vec3 dir, float t) {
   vec3 d = normalize(dir);
   vec2 sc = vec2(atan(d.z, d.x) * 3.2, asin(clamp(d.y, -1.0, 1.0)) * 6.4);
-  vec3 bg = vec3(0.008, 0.006, 0.015);
-  bg += starLayer(sc, 16.0, 0.935, 520.0, t) * 0.72;
-  bg += starLayer(sc + 13.7, 34.0, 0.88, 680.0, t) * 0.28;
+
+  // Subtle cosmic dust veil & distant galactic band (deep obsidian-indigo base)
+  vec3 bg = vec3(0.007, 0.006, 0.015);
+  float band = exp(-pow(d.y * 2.4 + d.x * 0.85, 2.0));
+  float neb1 = fbm4(sc * 0.55 + vec2(2.3, -1.4));
+  float neb2 = fbm4(sc * 1.35 - vec2(neb1 * 1.2, 4.1));
+  vec3 dustCol = mix(C_INDIGO, mix(C_VIOLET, C_CYAN, 0.38 + 0.45 * neb2), neb1);
+  bg += dustCol * band * neb1 * neb2 * 0.15;
+
+  // 3 tiers of crisp stars: bright heroes, mid-field, and faint star dust
+  bg += starLayer(sc, 13.0, 0.940, 420.0, t, 19.3) * 1.18;
+  bg += starLayer(sc + 13.7, 29.0, 0.888, 590.0, t, 57.1) * 0.56;
+  bg += starLayer(sc - 21.4, 54.0, 0.840, 760.0, t, 91.7) * 0.24;
   return bg;
 }
 
@@ -228,11 +286,12 @@ void main() {
   float fitRes = max(min(uRes.y, uRes.x * 1.15), uRes.y * 0.56);
   vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / max(fitRes, 1.0);
   float t = uTime + 10.0;
+  float warpCurve = uWarp * uWarp;
 
   // Low oblique camera angle so front disk slices cleanly across lower shadow & lensed arches wrap high/low
   float yaw = 0.22 + uMouse.x * 0.26;
-  float pitch = clamp(0.095 - uMouse.y * 0.12, -0.65, 0.65);
-  float zoom = clamp(uZoom > 0.01 ? uZoom : 1.0, 0.45, 2.2);
+  float pitch = clamp(0.098 - uMouse.y * 0.12, -0.65, 0.65);
+  float zoom = clamp(uZoom > 0.01 ? uZoom : 1.0, 0.45, 2.2) * (1.0 - warpCurve * 0.28);
   float dist = 21.5 * zoom;
 
   vec3 ro = vec3(
@@ -243,13 +302,13 @@ void main() {
   vec3 fwd = normalize(-ro);
   vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), fwd));
   vec3 up = cross(fwd, right);
-  vec3 rd = normalize(fwd * 1.46 + right * uv.x + up * uv.y);
+  vec3 rd = normalize(fwd * (1.46 + warpCurve * 0.24) + right * uv.x + up * uv.y);
 
-  // Advance analytically to r = 14 bounding sphere when camera is outside it
+  // Advance analytically to r = 14.5 bounding sphere when camera is outside it
   vec3 pos = ro;
-  if (dist > 14.0) {
+  if (dist > 14.5) {
     float b = dot(ro, rd);
-    float disc = b * b - (dot(ro, ro) - 196.0);
+    float disc = b * b - (dot(ro, ro) - 210.25);
     if (disc > 0.0) {
       float tEnter = -b - sqrt(disc);
       if (tEnter > 0.0) pos = ro + rd * tEnter;
@@ -261,64 +320,109 @@ void main() {
 
   vec3 vel = rd;
   vec3 col = vec3(0.0);
+  vec3 coronaAccum = vec3(0.0);
   float trans = 1.0;
   bool captured = false;
   float minR = 100.0;
+  vec3 minRPos = pos;
+  vec3 minRVel = vel;
 
   for (int i = 0; i < STEPS; i++) {
     float r2 = dot(pos, pos);
     float r = sqrt(r2);
-    minR = min(minR, r);
+    if (r < minR) {
+      minR = r;
+      minRPos = pos;
+      minRVel = vel;
+    }
 
-    if (r < 1.02) {
+    if (r < 1.015) {
       captured = true;
       break;
     }
-    if (r > 15.0 && dot(pos, vel) > 0.0) break;
+    if (r > 15.5 && dot(pos, vel) > 0.0) break;
 
-    float dt = clamp(0.18 * (r - 1.0), 0.024, 0.48);
+    // Adaptive geodesic step: finer near photon sphere (r ~ 1.5) and equatorial disk plane
+    float nearPhoton = smoothstep(2.8, 1.35, r);
+    float nearPlane = smoothstep(1.3, 0.0, abs(pos.y)) * smoothstep(11.5, 2.0, r);
+    float baseDt = 0.165 * (r - 0.98);
+    float dt = clamp(baseDt * (1.0 - 0.32 * nearPhoton - 0.22 * nearPlane), 0.018, 0.44);
+
     vec3 acc = -1.5 * h2 * pos / (r2 * r2 * r);
     vel = normalize(vel + acc * dt);
     vec3 nextPos = pos + vel * dt;
 
-    // Exact razor-sharp equatorial disk plane crossing (supports primary + multi-order lensed arches!)
+    // Subtle volumetric plasma corona haze enveloping the accretion disk
+    float ay = abs(pos.y);
+    if (ay < 1.05 && r > 1.72 && r < 9.2 && trans > 0.04) {
+      float hr = length(pos.xz);
+      float hScale = 0.16 + 0.042 * hr;
+      float vertFall = exp(-(ay * ay) / (hScale * hScale));
+      float radFall = smoothstep(1.72, 2.45, hr) * (1.0 - smoothstep(3.8, 9.2, hr));
+      float coronaDens = vertFall * radFall * dt * 0.072;
+      float angC = atan(pos.z, pos.x) + t * 1.45 * pow(max(hr, 1.5), -1.3);
+      float wisp = 0.65 + 0.35 * sin(hr * 3.8 + angC * 2.0);
+      vec3 tanC = normalize(vec3(-pos.z, 0.0, pos.x));
+      float dopC = dot(tanC, vel);
+      vec3 cTint = mix(C_VIOLET, mix(C_ROSE, C_CYAN, 0.52 + 0.38 * dopC), smoothstep(8.5, 2.2, hr));
+      coronaAccum += cTint * coronaDens * wisp * (0.75 + 0.45 * max(dopC, -0.4)) * trans;
+    }
+
+    // Exact razor-sharp equatorial disk plane crossing (primary + multi-order lensed arches)
     if (pos.y * nextPos.y <= 0.0 && pos.y != nextPos.y) {
       float frac = pos.y / (pos.y - nextPos.y);
       vec3 hit = mix(pos, nextPos, frac);
       float hr = length(hit.xz);
-      if (hr > DISK_IN && hr < DISK_OUT) {
+      if (hr > DISK_PLUNGE && hr < DISK_OUT) {
         vec4 dCol = shadeFineDisk(hit, vel, t);
         col += dCol.rgb * trans;
         trans *= (1.0 - dCol.a);
-        if (trans < 0.015) break;
+        if (trans < 0.012) break;
       }
     }
     pos = nextPos;
   }
 
-  // Knife-edge razor-thin icy-cyan photon ring hugging the black event horizon shadow
-  float pr = (minR - 1.505) * 64.0;
-  float photonHairline = exp(-pr * pr);
-  float prSoft = (minR - 1.515) * 18.0;
-  float photonGlow = exp(-prSoft * prSoft) * 0.22;
-  vec3 ringCol = mix(C_CYAN, C_WHITE, 0.58) * (photonHairline * 1.45 + photonGlow) * (0.85 + uEnergy * 0.25);
-  col += ringCol * (0.35 + trans * 0.65);
+  col += coronaAccum * (0.95 + uEnergy * 0.22);
+
+  // Dual-order relativistic photon ring hugging the pitch-black event horizon shadow
+  // Modulated subtly by Doppler asymmetry so the approaching right rim glows crisper & brighter
+  vec3 minTan = normalize(vec3(-minRPos.z, 0.0, minRPos.x) + vec3(0.0001, 0.0, 0.0));
+  float ringDop = clamp(0.78 + 0.44 * dot(minTan, minRVel), 0.46, 1.38);
+
+  float prMain = (minR - 1.505) * 44.0;
+  float photonHairline = exp(-prMain * prMain);
+  float prSub = (minR - 1.545) * 24.0;
+  float photonSecondary = exp(-prSub * prSub) * 0.46;
+  float prSoft = (minR - 1.522) * 12.5;
+  float photonGlow = exp(-prSoft * prSoft) * 0.24;
+
+  vec3 primaryRingCol = mix(C_CYAN, C_WHITE, 0.66);
+  vec3 secondaryRingCol = mix(C_ROSE, C_ICE, 0.48 + 0.34 * ringDop);
+  vec3 ringCol = (primaryRingCol * photonHairline * 1.95
+    + secondaryRingCol * photonSecondary
+    + mix(C_CYAN, C_ROSE, 0.28) * photonGlow) * ringDop * (0.90 + uEnergy * 0.24);
+  col += ringCol * (0.38 + trans * 0.62);
 
   if (!captured) {
     col += deepSpace(vel, t) * trans;
   }
 
-  // Delicate outer atmospheric veil scaled with camera zoom (keeps the central shadow pitch-black)
+  // Delicate outer atmospheric veil + subtle anamorphic ice-cyan glint on the approaching side
   float radialDist = length(uv) * zoom;
-  float softHalo = exp(-radialDist * 4.8) * 0.065 * smoothstep(0.10, 0.19, radialDist);
-  col += mix(C_ROSE, C_CYAN, 0.35) * softHalo * (1.0 + uEnergy * 0.2);
+  float softHalo = exp(-radialDist * 4.5) * 0.068 * smoothstep(0.105, 0.195, radialDist);
+  col += mix(C_ROSE, C_CYAN, 0.38) * softHalo * (1.0 + uEnergy * 0.22);
+
+  vec2 glintP = (uv - vec2(0.125 / zoom, -0.012 / zoom)) * zoom;
+  float anamorphic = exp(-abs(glintP.y) * 58.0) * exp(-abs(glintP.x) * 4.6) * smoothstep(0.11, 0.16, radialDist);
+  col += mix(C_CYAN, C_WHITE, 0.42) * anamorphic * (0.14 + uEnergy * 0.08);
 
   // Subtle vignette + ACES filmic tonemap + fine photographic grain
   vec2 centered = vUv - 0.5;
-  float vig = clamp(1.0 - 0.28 * dot(centered, centered) * 2.0, 0.58, 1.0);
-  col = acesTone(max(col * vig * 1.12, vec3(0.0)));
-  col *= 0.96 + 0.08 * hash21(gl_FragCoord.xy * 0.71);
-  col += (hash21(gl_FragCoord.xy) - 0.5) * 0.003;
+  float vig = clamp(1.0 - 0.26 * dot(centered, centered) * 2.0, 0.58, 1.0);
+  col = acesTone(max(col * vig * 1.14, vec3(0.0)));
+  col *= 0.965 + 0.07 * hash21(gl_FragCoord.xy * 0.71);
+  col += (hash21(gl_FragCoord.xy) - 0.5) * 0.0028;
 
   gl_FragColor = vec4(col, 1.0);
 }
