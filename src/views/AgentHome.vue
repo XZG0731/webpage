@@ -1230,18 +1230,6 @@ onBeforeUnmount(() => {
 
     <header class="agent-header">
       <div class="header-left">
-        <button
-          type="button"
-          class="session-pill-btn"
-          :class="{ 'is-open': sidebarOpen }"
-          title="展开/收起历史会话"
-          @click="sidebarOpen = !sidebarOpen"
-        >
-          <PanelLeft :size="15" />
-          <span class="hide-xs">历史会话</span>
-          <span class="session-pill-count">{{ currentAgentSessions.length }}</span>
-        </button>
-        <span class="header-divider" aria-hidden="true" />
         <button type="button" class="nav-btn" @click="emit('back')">
           <ArrowLeft :size="15" />
           <span class="hide-xs">导航</span>
@@ -1260,6 +1248,18 @@ onBeforeUnmount(() => {
           <ShieldCheck :size="13" />
           <span>安全隔离</span>
         </span>
+        <span class="header-divider" aria-hidden="true" />
+        <button
+          type="button"
+          class="session-pill-btn"
+          :class="{ 'is-open': sidebarOpen }"
+          title="展开/收起历史会话"
+          @click="sidebarOpen = !sidebarOpen"
+        >
+          <PanelLeft :size="14" />
+          <span class="hide-xs">历史会话</span>
+          <span class="session-pill-count">{{ currentAgentSessions.length }}</span>
+        </button>
       </div>
 
       <div class="header-right">
@@ -1886,18 +1886,35 @@ onBeforeUnmount(() => {
   color: #fca5a5;
 }
 
-/* Header (offset below top-center QQ Music dock notch) */
+/* Header (offset below top-center QQ Music dock notch, mathematically centered middle group) */
 .agent-header {
   position: relative;
   z-index: 2;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
   gap: 0.75rem;
   padding: 2.85rem 1.25rem 0.78rem;
   border-bottom: 1px solid rgba(148, 163, 184, 0.14);
   background: rgba(7, 12, 24, 0.78);
   backdrop-filter: blur(16px);
+}
+
+.header-left {
+  justify-self: start;
+}
+
+.header-right {
+  justify-self: end;
+}
+
+.header-title {
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-width: 0;
 }
 
 .session-pill-btn {
