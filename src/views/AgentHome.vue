@@ -39,7 +39,17 @@ type DigestSource = 'tech' | 'world' | 'hot' | 'deals'
 interface AgentModelOption {
   id: string
   label: string
+  group: string
+  provider: string
   tag?: string
+}
+
+interface SavedCustomModel {
+  id: string
+  modelId: string
+  label: string
+  baseUrl?: string
+  apiKey?: string
 }
 
 interface AgentDescriptor {
@@ -131,6 +141,7 @@ const STORAGE_KEY_V2 = 'webpage_ai_agent_sessions_v2'
 const STORAGE_KEY_V1 = 'webpage_ai_agent_threads_v1'
 const ACTIVE_AGENT_STORAGE_KEY = 'webpage_ai_agent_active_v1'
 const SELECTED_MODELS_STORAGE_KEY = 'webpage_ai_agent_models_v1'
+const CUSTOM_MODELS_STORAGE_KEY = 'webpage_ai_agent_custom_models_v1'
 const MAX_SESSIONS_PER_AGENT = 20
 const MAX_SAVED_MESSAGES_PER_SESSION = 60
 
@@ -161,10 +172,19 @@ const loadingAgents = ref(true)
 const loadError = ref('')
 const activeAgentId = ref<AgentId>('hermes')
 const selectedModelByAgent = ref<Record<AgentId, string>>({
-  hermes: 'deepseek-flash',
+  hermes: 'deepseek-official/deepseek-flash',
   agy: 'Gemini Helium (Low)',
-  dsh: 'deepseek-flash',
+  dsh: 'deepseek-official/deepseek-flash',
 })
+const customModels = ref<SavedCustomModel[]>([])
+const customModalOpen = ref(false)
+const customForm = ref({
+  modelId: '',
+  label: '',
+  baseUrl: '',
+  apiKey: '',
+})
+const customFormError = ref('')
 const agentMode = ref<AgentMode>('fast')
 const sidebarOpen = ref(false)
 const inputText = ref('')
@@ -229,6 +249,32 @@ const activeAgent = computed(
 
 const activeAgentModels = computed(() => activeAgent.value?.models ?? [])
 
+const supportsCustomModels = computed(
+  () => activeAgentId.value === 'hermes' || activeAgentId.value === 'dsh',
+)
+
+const groupedActiveModels = computed(() => {
+  const groups = new Map<string, AgentModelOption[]>()
+  for (const m of activeAgentModels.value) {
+    const g = m.group || m.provider || '默认'
+    if (!groups.has(g)) groups.set(g, [])
+    groups.get(g)!.push(m)
+  }
+  if (supportsCustomModels.value && customModels.value.length > 0) {
+    groups.set(
+      '自定义模型',
+      customModels.value.map((cm) => ({
+        id: `custom:${cm.id}`,
+        label: cm.label || cm.modelId,
+        group: '自定义模型',
+        provider: 'custom',
+        tag: cm.baseUrl ? '自定义URL' : '自定义',
+      })),
+    )
+  }
+  return Array.from(groups.entries()).map(([group, items]) => ({ group, items }))
+})
+
 const activeModelId = computed({
   get: () => selectedModelByAgent.value[activeAgentId.value] || activeAgent.value?.defaultModel || '',
   set: (val: string) => {
@@ -243,6 +289,59 @@ const activeModelId = computed({
     }
   },
 })
+
+function saveCustomModels() {
+  try {
+    window.localStorage.setItem(CUSTOM_MODELS_STORAGE_KEY, JSON.stringify(customModels.value))
+  } catch {
+    // ignore
+  }
+}
+
+function openCustomModelModal() {
+  customFormError.value = ''
+  customForm.value = { modelId: '', label: '', baseUrl: '', apiKey: '' }
+  customModalOpen.value = true
+}
+
+function addCustomModel() {
+  const modelId = customForm.value.modelId.trim()
+  const label = customForm.value.label.trim()
+  const baseUrl = customForm.value.baseUrl.trim()
+  const apiKey = customForm.value.apiKey.trim()
+
+  if (!modelId || !/^[a-zA-Z0-9._:/-]{1,120}$/.test(modelId)) {
+    customFormError.value = '请输入合法的模型 ID（仅支持字母、数字、._:/-）'
+    return
+  }
+  if (baseUrl && !/^https:\/\/[^\s]+$/i.test(baseUrl)) {
+    customFormError.value = 'Base URL 必须以 https:// 开头'
+    return
+  }
+
+  const entry: SavedCustomModel = {
+    id: `cm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    modelId,
+    label: label || modelId,
+    baseUrl: baseUrl || undefined,
+    apiKey: apiKey || undefined,
+  }
+  customModels.value.push(entry)
+  saveCustomModels()
+  activeModelId.value = `custom:${entry.id}`
+  customModalOpen.value = false
+}
+
+function deleteCustomModel(id: string) {
+  customModels.value = customModels.value.filter((item) => item.id !== id)
+  saveCustomModels()
+  for (const agentKey of ['hermes', 'dsh'] as const) {
+    if (selectedModelByAgent.value[agentKey] === `custom:${id}`) {
+      const def = agents.value.find((a) => a.id === agentKey)?.defaultModel || 'deepseek-official/deepseek-flash'
+      selectedModelByAgent.value[agentKey] = def
+    }
+  }
+}
 
 const currentAgentSessions = computed(() => sessionsByAgent.value[activeAgentId.value])
 
@@ -303,6 +402,13 @@ function loadPersistedState() {
     const savedAgent = window.localStorage.getItem(ACTIVE_AGENT_STORAGE_KEY)
     if (savedAgent === 'hermes' || savedAgent === 'agy' || savedAgent === 'dsh') {
       activeAgentId.value = savedAgent
+    }
+    const savedCustomRaw = window.localStorage.getItem(CUSTOM_MODELS_STORAGE_KEY)
+    if (savedCustomRaw) {
+      const parsedCustom = JSON.parse(savedCustomRaw) as SavedCustomModel[]
+      if (Array.isArray(parsedCustom)) {
+        customModels.value = parsedCustom.filter((c) => c && typeof c.id === 'string' && typeof c.modelId === 'string')
+      }
     }
     const savedModelsRaw = window.localStorage.getItem(SELECTED_MODELS_STORAGE_KEY)
     if (savedModelsRaw) {
@@ -457,7 +563,11 @@ async function fetchAgents() {
     agents.value = data.agents ?? []
     for (const a of agents.value) {
       const cur = selectedModelByAgent.value[a.id]
-      if (!a.models?.some((m) => m.id === cur)) {
+      const isSavedCustom =
+        (a.id === 'hermes' || a.id === 'dsh') &&
+        cur?.startsWith('custom:') &&
+        customModels.value.some((c) => `custom:${c.id}` === cur)
+      if (!isSavedCustom && !a.models?.some((m) => m.id === cur)) {
         selectedModelByAgent.value[a.id] = a.defaultModel
       }
     }
@@ -804,13 +914,27 @@ async function sendMessage(digestSource?: DigestSource) {
   const controller = new AbortController()
   activeAbortController = controller
 
+  const selectedVal = activeModelId.value
+  const matchedCustom =
+    supportsCustomModels.value && selectedVal.startsWith('custom:')
+      ? customModels.value.find((c) => `custom:${c.id}` === selectedVal) ?? null
+      : null
+
   try {
     const res = await fetch('./api/agent/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         agent: agentId,
-        model: activeModelId.value || undefined,
+        model: matchedCustom ? undefined : selectedVal || undefined,
+        customModel: matchedCustom
+          ? {
+              modelId: matchedCustom.modelId,
+              label: matchedCustom.label,
+              baseUrl: matchedCustom.baseUrl,
+              apiKey: matchedCustom.apiKey,
+            }
+          : undefined,
         mode: agentMode.value,
         message: prompt,
         digestSource,
@@ -1000,6 +1124,59 @@ onBeforeUnmount(() => {
         <UploadCloud :size="36" />
         <p>释放文件以添加到当前对话</p>
         <span>支持代码、Markdown、JSON、CSV、PDF、Word(.docx) 与图片（最多 4 个）</span>
+      </div>
+    </div>
+
+    <!-- Custom Model Modal (for Hermes & DSH) -->
+    <div v-if="customModalOpen" class="modal-backdrop" @click.self="customModalOpen = false">
+      <div class="custom-modal" role="dialog" aria-label="管理自定义模型">
+        <div class="custom-modal__head">
+          <h3>自定义模型（Hermes &amp; DSH 共用）</h3>
+          <button type="button" class="icon-close-btn" @click="customModalOpen = false">
+            <X :size="15" />
+          </button>
+        </div>
+
+        <div class="custom-form">
+          <label class="field">
+            <span>模型 ID <em>*</em></span>
+            <input
+              v-model="customForm.modelId"
+              type="text"
+              placeholder="例如：deepseek-chat / gpt-4o / MiniMax-M4"
+            />
+          </label>
+          <label class="field">
+            <span>显示名称（可选）</span>
+            <input v-model="customForm.label" type="text" placeholder="留空则直接使用模型 ID" />
+          </label>
+          <label class="field">
+            <span>Base URL（可选，留空默认走 DeepSeek 官方）</span>
+            <input v-model="customForm.baseUrl" type="url" placeholder="https://api.example.com/v1" />
+          </label>
+          <label class="field">
+            <span>API Key（可选，仅存本机浏览器 localStorage）</span>
+            <input v-model="customForm.apiKey" type="password" placeholder="sk-..." autocomplete="off" />
+          </label>
+          <div v-if="customFormError" class="custom-form-err">{{ customFormError }}</div>
+          <button type="button" class="custom-save-btn" @click="addCustomModel">
+            <Plus :size="14" />
+            <span>添加并选中此模型</span>
+          </button>
+        </div>
+
+        <div v-if="customModels.length > 0" class="custom-list">
+          <div class="custom-list__title">已保存的自定义模型 ({{ customModels.length }})</div>
+          <div v-for="cm in customModels" :key="cm.id" class="custom-list__item">
+            <div class="custom-list__info">
+              <strong>{{ cm.label }}</strong>
+              <span>{{ cm.modelId }}{{ cm.baseUrl ? ` · ${cm.baseUrl}` : ' · DeepSeek 官方' }}</span>
+            </div>
+            <button type="button" class="sidebar-item__del" title="删除" @click="deleteCustomModel(cm.id)">
+              <Trash2 :size="13" />
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -1364,17 +1541,31 @@ onBeforeUnmount(() => {
           </button>
 
           <select
-            v-if="activeAgentModels.length > 0"
+            v-if="groupedActiveModels.length > 0"
             v-model="activeModelId"
             class="model-select"
             :disabled="isStreaming || !activeAgent?.available"
             aria-label="选择模型"
-            title="切换当前 Agent 使用的模型"
+            title="按 Provider 分组切换模型"
           >
-            <option v-for="m in activeAgentModels" :key="m.id" :value="m.id">
-              {{ m.label }}{{ m.tag ? ` · ${m.tag}` : '' }}
-            </option>
+            <optgroup v-for="grp in groupedActiveModels" :key="grp.group" :label="grp.group">
+              <option v-for="m in grp.items" :key="m.id" :value="m.id">
+                {{ m.label }}{{ m.tag ? ` · ${m.tag}` : '' }}
+              </option>
+            </optgroup>
           </select>
+
+          <button
+            v-if="supportsCustomModels"
+            type="button"
+            class="custom-model-btn"
+            :disabled="isStreaming"
+            title="添加或管理自定义模型"
+            @click="openCustomModelModal"
+          >
+            <Plus :size="13" />
+            <span>自定义</span>
+          </button>
 
           <button
             type="button"
@@ -2776,6 +2967,167 @@ onBeforeUnmount(() => {
 .model-select:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.custom-model-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  height: 36px;
+  padding: 0 0.56rem;
+  border-radius: 10px;
+  border: 1px dashed rgba(148, 163, 184, 0.34);
+  background: rgba(15, 23, 42, 0.6);
+  color: #cbd5e1;
+  font: inherit;
+  font-size: 0.74rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+
+.custom-model-btn:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  color: #ffffff;
+  background: var(--accent-soft);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(3, 6, 14, 0.72);
+  backdrop-filter: blur(8px);
+}
+
+.custom-modal {
+  width: min(460px, 100%);
+  max-height: 85vh;
+  overflow-y: auto;
+  padding: 1.15rem;
+  border-radius: 18px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(9, 15, 30, 0.96);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.custom-modal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.custom-modal__head h3 {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: #f1f5f9;
+}
+
+.custom-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.68rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  font-size: 0.76rem;
+  color: rgba(186, 208, 238, 0.85);
+}
+
+.field em {
+  color: #f87171;
+  font-style: normal;
+}
+
+.field input {
+  padding: 0.5rem 0.68rem;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.85);
+  color: #f8fafc;
+  font: inherit;
+  font-size: 0.82rem;
+  outline: none;
+}
+
+.field input:focus {
+  border-color: var(--accent-border);
+}
+
+.custom-form-err {
+  font-size: 0.76rem;
+  color: #fca5a5;
+}
+
+.custom-save-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.55rem 0.9rem;
+  border-radius: 10px;
+  border: 0;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #050914;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.custom-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.custom-list__title {
+  font-size: 0.74rem;
+  color: rgba(148, 163, 184, 0.85);
+}
+
+.custom-list__item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.48rem 0.65rem;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.custom-list__info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.custom-list__info strong {
+  font-size: 0.8rem;
+  color: #e2e8f0;
+}
+
+.custom-list__info span {
+  font-size: 0.7rem;
+  color: rgba(148, 163, 184, 0.8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mode-toggle {

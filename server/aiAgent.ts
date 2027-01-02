@@ -40,7 +40,171 @@ interface ChatAttachmentInput {
 export interface AgentModelOption {
   id: string
   label: string
+  group: string
+  provider: string
   tag?: string
+}
+
+export interface CustomModelInput {
+  modelId: string
+  label?: string
+  baseUrl?: string
+  apiKey?: string
+}
+
+interface SyncedDshProvider {
+  id: string
+  api?: string
+  baseURL?: string
+  apiKeyEnv?: string
+  models: Array<{ id: string; name: string }>
+}
+
+const KNOWN_PROVIDER_BASE_URLS: Record<string, string> = {
+  'minimax-cn': 'https://api.minimaxi.com/v1',
+  'deepseek-official': 'https://api.deepseek.com/v1',
+}
+
+const CUSTOM_MODEL_ID_RE = /^[a-zA-Z0-9._:/-]{1,120}$/
+
+function isSafeExternalHttpsUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl)
+    if (u.protocol !== 'https:') return false
+    const host = u.hostname.toLowerCase()
+    if (
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
+      host === '::1' ||
+      host.startsWith('[')
+    ) {
+      return false
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+function loadSyncedDshWebProviders(): SyncedDshProvider[] {
+  const patchPath = path.join(HOME_DIR, '.dsh', 'profiles', 'web', 'cordis.patch.yml')
+  let raw = ''
+  try {
+    raw = readFileSync(patchPath, 'utf8')
+  } catch {
+    return []
+  }
+
+  const lines = raw.split(/\r?\n/)
+  const providers: SyncedDshProvider[] = []
+  let inLlmPiAi = false
+  let inProviders = false
+  let currentProvider: SyncedDshProvider | null = null
+  let inModels = false
+  let currentModel: { id: string; name: string } | null = null
+
+  const stripQuotes = (s: string) => s.trim().replace(/^['"]|['"]$/g, '')
+
+  for (const line of lines) {
+    if (/^- id:\s*/.test(line)) {
+      if (inLlmPiAi) break
+      inLlmPiAi = line.includes('llm-pi-ai')
+      inProviders = false
+      currentProvider = null
+      inModels = false
+      currentModel = null
+      continue
+    }
+    if (!inLlmPiAi) continue
+
+    if (/^\s{4}providers:\s*$/.test(line)) {
+      inProviders = true
+      continue
+    }
+    if (!inProviders) continue
+
+    // Provider key at 6 spaces indent: "      xcodebest:"
+    const provMatch = line.match(/^      ([a-zA-Z0-9_.-]+):\s*$/)
+    if (provMatch) {
+      currentProvider = { id: provMatch[1]!, models: [] }
+      providers.push(currentProvider)
+      inModels = false
+      currentModel = null
+      continue
+    }
+    if (!currentProvider) continue
+
+    // Provider properties at 8 spaces indent
+    const propMatch = line.match(/^        ([a-zA-Z0-9_.-]+):\s*(.*)$/)
+    if (propMatch) {
+      const [, k, v] = propMatch
+      if (k === 'models') {
+        inModels = true
+        currentModel = null
+      } else {
+        inModels = false
+        if (k === 'api') currentProvider.api = stripQuotes(v ?? '')
+        if (k === 'baseURL') currentProvider.baseURL = stripQuotes(v ?? '')
+        if (k === 'apiKeyEnv') currentProvider.apiKeyEnv = stripQuotes(v ?? '')
+      }
+      continue
+    }
+
+    if (inModels) {
+      const modelIdMatch = line.match(/^          -\s+id:\s*(.+)$/)
+      if (modelIdMatch) {
+        const id = stripQuotes(modelIdMatch[1]!)
+        currentModel = { id, name: id }
+        currentProvider.models.push(currentModel)
+        continue
+      }
+      const modelNameMatch = line.match(/^            name:\s*(.+)$/)
+      if (modelNameMatch && currentModel) {
+        currentModel.name = stripQuotes(modelNameMatch[1]!)
+      }
+    }
+  }
+
+  return providers.filter((p) => p.models.length > 0)
+}
+
+function buildSyncedModelOptions(): AgentModelOption[] {
+  const options: AgentModelOption[] = [
+    {
+      id: 'deepseek-official/deepseek-flash',
+      label: 'DeepSeek Flash',
+      group: 'DeepSeek 官方',
+      provider: 'deepseek-official',
+      tag: '极速',
+    },
+    {
+      id: 'deepseek-official/deepseek-v4-pro',
+      label: 'DeepSeek V4 Pro',
+      group: 'DeepSeek 官方',
+      provider: 'deepseek-official',
+      tag: '旗舰',
+    },
+  ]
+
+  for (const prov of loadSyncedDshWebProviders()) {
+    for (const m of prov.models) {
+      options.push({
+        id: `${prov.id}/${m.id}`,
+        label: m.name || m.id,
+        group: prov.id,
+        provider: prov.id,
+      })
+    }
+  }
+
+  return options
 }
 
 export interface AgentDescriptor {
@@ -83,15 +247,12 @@ const AGENT_SPECS: readonly AgentBinarySpec[] = [
     id: 'hermes',
     name: 'Hermes Agent',
     subtitle: 'Hermes CLI · 极速流式 · 联网搜索',
-    description: '系统内置 Hermes Agent，支持联网搜索、图片识别与文档分析，流式输出快，支持多轮会话恢复。',
+    description: '系统内置 Hermes Agent，支持联网搜索、图片识别与文档分析，已同步 DSH Web 模型并支持自定义模型。',
     safetyNote: '仅开放 web/vision 只读能力，禁用终端与本地文件工具 + 敏感信息防泄露校验',
     binPath: path.join(LOCAL_BIN, 'hermes'),
     supportsResume: true,
-    defaultModel: 'deepseek-flash',
-    models: [
-      { id: 'deepseek-flash', label: 'DeepSeek Flash', tag: '极速' },
-      { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', tag: '旗舰' },
-    ],
+    defaultModel: 'deepseek-official/deepseek-flash',
+    models: [],
   },
   {
     id: 'agy',
@@ -103,29 +264,26 @@ const AGENT_SPECS: readonly AgentBinarySpec[] = [
     supportsResume: true,
     defaultModel: 'Gemini Helium (Low)',
     models: [
-      { id: 'Gemini Helium (Low)', label: 'Gemini Helium (Low)', tag: '极速' },
-      { id: 'Gemini Helium (Medium)', label: 'Gemini Helium (Medium)', tag: '均衡' },
-      { id: 'Gemini Neon (Low)', label: 'Gemini Neon (Low)', tag: '旗舰' },
-      { id: 'Gemini Neon (Medium)', label: 'Gemini Neon (Medium)', tag: '旗舰' },
-      { id: 'Gemini Neon (High)', label: 'Gemini Neon (High)', tag: '深度' },
-      { id: 'Gemini Carbon (Medium)', label: 'Gemini Carbon (Medium)', tag: '前沿' },
-      { id: 'Claude Sonnet 5.5 (Medium)', label: 'Claude Sonnet 5.5', tag: 'Claude' },
-      { id: 'Claude Opus 5.5 (Medium)', label: 'Claude Opus 5.5', tag: 'Claude' },
+      { id: 'Gemini Helium (Low)', label: 'Gemini Helium (Low)', group: 'Gemini', provider: 'google', tag: '极速' },
+      { id: 'Gemini Helium (Medium)', label: 'Gemini Helium (Medium)', group: 'Gemini', provider: 'google', tag: '均衡' },
+      { id: 'Gemini Neon (Low)', label: 'Gemini Neon (Low)', group: 'Gemini', provider: 'google', tag: '旗舰' },
+      { id: 'Gemini Neon (Medium)', label: 'Gemini Neon (Medium)', group: 'Gemini', provider: 'google', tag: '旗舰' },
+      { id: 'Gemini Neon (High)', label: 'Gemini Neon (High)', group: 'Gemini', provider: 'google', tag: '深度' },
+      { id: 'Gemini Carbon (Medium)', label: 'Gemini Carbon (Medium)', group: 'Gemini', provider: 'google', tag: '前沿' },
+      { id: 'Claude Sonnet 5.5 (Medium)', label: 'Claude Sonnet 5.5', group: 'Claude', provider: 'anthropic', tag: 'Claude' },
+      { id: 'Claude Opus 5.5 (Medium)', label: 'Claude Opus 5.5', group: 'Claude', provider: 'anthropic', tag: 'Claude' },
     ],
   },
   {
     id: 'dsh',
     name: 'DeepSeek Harness (dsh)',
     subtitle: 'DSH Headless · 只读沙箱模式',
-    description: '系统内置 DeepSeek Harness 无头模式，响应迅速，适合中文问答与代码分析。',
+    description: '系统内置 DeepSeek Harness 无头模式，已同步 DSH Web 全部供应商模型并支持自定义模型。',
     safetyNote: 'read-only 隔离空目录 + approval-policy never + 敏感信息防泄露校验',
     binPath: path.join(LOCAL_BIN, 'dsh'),
     supportsResume: true,
-    defaultModel: 'deepseek-flash',
-    models: [
-      { id: 'deepseek-flash', label: 'DeepSeek Flash', tag: '极速' },
-      { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', tag: '旗舰' },
-    ],
+    defaultModel: 'deepseek-official/deepseek-flash',
+    models: [],
   },
 ]
 
@@ -367,6 +525,13 @@ function isExecutable(filePath: string): boolean {
   }
 }
 
+function getModelsForAgent(spec: AgentBinarySpec): AgentModelOption[] {
+  if (spec.id === 'hermes' || spec.id === 'dsh') {
+    return buildSyncedModelOptions()
+  }
+  return [...spec.models]
+}
+
 function getAgentList(): AgentDescriptor[] {
   return AGENT_SPECS.map((spec) => ({
     id: spec.id,
@@ -377,7 +542,7 @@ function getAgentList(): AgentDescriptor[] {
     available: isExecutable(spec.binPath),
     supportsResume: spec.supportsResume,
     defaultModel: spec.defaultModel,
-    models: spec.models,
+    models: getModelsForAgent(spec),
   }))
 }
 
@@ -441,7 +606,10 @@ function readDshCredentialRef(keyName: string): string | undefined {
   }
 }
 
-function buildSpawnEnv(agentId: AgentId): NodeJS.ProcessEnv {
+function buildSpawnEnv(
+  agentId: AgentId,
+  extraEnv: Record<string, string> = {},
+): NodeJS.ProcessEnv {
   const existingPath = process.env.PATH || '/usr/local/bin:/usr/bin:/bin'
   const pathParts = [LOCAL_BIN, '/opt/node-v24/bin', ...existingPath.split(':')]
   const uniquePath = Array.from(new Set(pathParts.filter(Boolean))).join(':')
@@ -450,6 +618,7 @@ function buildSpawnEnv(agentId: AgentId): NodeJS.ProcessEnv {
     HOME: HOME_DIR,
     PATH: uniquePath,
     NO_COLOR: '1',
+    ...extraEnv,
   }
   if (agentId === 'dsh' && !env.DEEPSEEK_API_KEY) {
     const key = readDshCredentialRef('DEEPSEEK_API_KEY')
@@ -564,6 +733,7 @@ function buildAgentCommand(
   sessionId?: string,
   imagePaths: string[] = [],
   dshPatchPath?: string,
+  hermesCustom?: { baseUrl?: string; apiKey?: string },
 ): { cmd: string; args: string[]; stdinText?: string } {
   if (spec.id === 'agy') {
     const args = [
@@ -601,6 +771,12 @@ function buildAgentCommand(
       '--format',
       'stream-json',
     ]
+    if (hermesCustom?.baseUrl) {
+      args.push('--provider', 'custom', '--base-url', hermesCustom.baseUrl)
+    }
+    if (hermesCustom?.apiKey) {
+      args.push('--api-key', hermesCustom.apiKey)
+    }
     if (imagePaths[0]) {
       args.push('--image', imagePaths[0])
     }
@@ -653,13 +829,55 @@ async function handleChat(req: IncomingMessage, res: ServerResponse) {
   }
 
   const mode: AgentMode = body.mode === 'deep' ? 'deep' : 'fast'
+  const availableModels = getModelsForAgent(spec)
+  const syncedProviders =
+    spec.id === 'hermes' || spec.id === 'dsh' ? loadSyncedDshWebProviders() : []
+
+  // Optional custom model payload (for hermes / dsh)
+  let customModel: CustomModelInput | null = null
+  if (body.customModel && typeof body.customModel === 'object' && (spec.id === 'hermes' || spec.id === 'dsh')) {
+    const cm = body.customModel as Record<string, unknown>
+    const modelId = typeof cm.modelId === 'string' ? cm.modelId.trim() : ''
+    if (!modelId || !CUSTOM_MODEL_ID_RE.test(modelId)) {
+      sendJson(res, 400, { error: '自定义模型 ID 格式不合法' })
+      return
+    }
+    const baseUrl = typeof cm.baseUrl === 'string' ? cm.baseUrl.trim() : ''
+    if (baseUrl && !isSafeExternalHttpsUrl(baseUrl)) {
+      sendJson(res, 400, { error: '自定义 Base URL 必须为公网 https:// 地址' })
+      return
+    }
+    const apiKey = typeof cm.apiKey === 'string' ? cm.apiKey.trim() : ''
+    const label = typeof cm.label === 'string' ? cm.label.trim().slice(0, 60) : ''
+    customModel = { modelId, label: label || modelId, baseUrl: baseUrl || undefined, apiKey: apiKey || undefined }
+  }
+
   const requestedModel = typeof body.model === 'string' ? body.model.trim() : ''
-  const allowedModel = spec.models.find((m) => m.id === requestedModel)
-  const selectedModel = allowedModel
-    ? allowedModel.id
-    : spec.id === 'agy' && mode === 'deep'
-      ? 'Gemini Neon (Medium)'
-      : spec.defaultModel
+  const allowedModel = availableModels.find((m) => m.id === requestedModel)
+
+  let resolvedProvider = 'deepseek-official'
+  let resolvedModelId = spec.defaultModel
+  let resolvedModelLabel = spec.defaultModel
+
+  if (customModel) {
+    resolvedProvider = customModel.baseUrl ? 'custom-web' : 'deepseek-official'
+    resolvedModelId = customModel.modelId
+    resolvedModelLabel = customModel.label || customModel.modelId
+  } else if (spec.id === 'agy') {
+    resolvedProvider = allowedModel?.provider ?? 'google'
+    resolvedModelId = allowedModel
+      ? allowedModel.id
+      : mode === 'deep'
+        ? 'Gemini Neon (Medium)'
+        : spec.defaultModel
+    resolvedModelLabel = allowedModel?.label ?? resolvedModelId
+  } else {
+    const chosen = allowedModel ?? availableModels[0]!
+    const slashIdx = chosen.id.indexOf('/')
+    resolvedProvider = slashIdx !== -1 ? chosen.id.slice(0, slashIdx) : chosen.provider
+    resolvedModelId = slashIdx !== -1 ? chosen.id.slice(slashIdx + 1) : chosen.id
+    resolvedModelLabel = `${chosen.label} (${chosen.group})`
+  }
   const digestSource: DigestSource | undefined =
     body.digestSource === 'tech' ||
     body.digestSource === 'world' ||
@@ -793,34 +1011,118 @@ async function handleChat(req: IncomingMessage, res: ServerResponse) {
   res.flushHeaders?.()
 
   let dshPatchPath: string | undefined
-  if (spec.id === 'dsh' && selectedModel !== spec.defaultModel) {
-    if (!tempDir) {
-      tempDir = mkdtempSync(path.join(os.tmpdir(), 'webpage-agent-'))
+  let hermesCustom: { baseUrl?: string; apiKey?: string } | undefined
+  const extraEnv: Record<string, string> = {}
+
+  if (spec.id === 'hermes') {
+    if (customModel) {
+      if (customModel.baseUrl || customModel.apiKey) {
+        hermesCustom = { baseUrl: customModel.baseUrl, apiKey: customModel.apiKey }
+      }
+    } else if (resolvedProvider !== 'deepseek-official') {
+      const prov = syncedProviders.find((p) => p.id === resolvedProvider)
+      const baseUrl = prov?.baseURL || KNOWN_PROVIDER_BASE_URLS[resolvedProvider]
+      const apiKey = prov?.apiKeyEnv
+        ? process.env[prov.apiKeyEnv] || readDshCredentialRef(prov.apiKeyEnv)
+        : undefined
+      if (baseUrl) {
+        hermesCustom = { baseUrl, apiKey }
+      }
     }
-    dshPatchPath = path.join(tempDir, 'model-patch.yml')
-    writeFileSync(
-      dshPatchPath,
-      `- id: agent-default-model\n  name: "@deepseek-ai/dsh-agent-default-model"\n  config:\n    provider: deepseek-official\n    model: ${selectedModel}\n`,
-      'utf8',
-    )
+  } else if (spec.id === 'dsh') {
+    const ensureTempDir = () => {
+      if (!tempDir) {
+        tempDir = mkdtempSync(path.join(os.tmpdir(), 'webpage-agent-'))
+      }
+      return tempDir
+    }
+    if (customModel && customModel.baseUrl) {
+      const dir = ensureTempDir()
+      dshPatchPath = path.join(dir, 'model-patch.yml')
+      if (customModel.apiKey) {
+        extraEnv.CUSTOM_WEB_API_KEY = customModel.apiKey
+      }
+      const yaml = [
+        '- id: llm-pi-ai',
+        '  name: "@deepseek-ai/dsh-llm-pi-ai"',
+        '  config:',
+        '    providers:',
+        '      custom-web:',
+        '        apiKeyEnv: CUSTOM_WEB_API_KEY',
+        '        api: openai-completions',
+        `        baseURL: ${JSON.stringify(customModel.baseUrl)}`,
+        '        models:',
+        `          - id: ${JSON.stringify(resolvedModelId)}`,
+        `            name: ${JSON.stringify(resolvedModelLabel)}`,
+        '- id: agent-default-model',
+        '  name: "@deepseek-ai/dsh-agent-default-model"',
+        '  config:',
+        '    provider: custom-web',
+        `    model: ${JSON.stringify(resolvedModelId)}`,
+        '',
+      ].join('\n')
+      writeFileSync(dshPatchPath, yaml, 'utf8')
+    } else if (resolvedProvider !== 'deepseek-official') {
+      const prov = syncedProviders.find((p) => p.id === resolvedProvider)
+      if (prov) {
+        const dir = ensureTempDir()
+        dshPatchPath = path.join(dir, 'model-patch.yml')
+        if (prov.apiKeyEnv) {
+          const k = process.env[prov.apiKeyEnv] || readDshCredentialRef(prov.apiKeyEnv)
+          if (k) extraEnv[prov.apiKeyEnv] = k
+        }
+        const provLines = [`      ${prov.id}:`]
+        if (prov.apiKeyEnv) provLines.push(`        apiKeyEnv: ${prov.apiKeyEnv}`)
+        if (prov.api) provLines.push(`        api: ${prov.api}`)
+        if (prov.baseURL) provLines.push(`        baseURL: ${JSON.stringify(prov.baseURL)}`)
+        provLines.push('        models:')
+        for (const m of prov.models) {
+          provLines.push(`          - id: ${JSON.stringify(m.id)}`)
+          provLines.push(`            name: ${JSON.stringify(m.name)}`)
+        }
+        const yaml = [
+          '- id: llm-pi-ai',
+          '  name: "@deepseek-ai/dsh-llm-pi-ai"',
+          '  config:',
+          '    providers:',
+          ...provLines,
+          '- id: agent-default-model',
+          '  name: "@deepseek-ai/dsh-agent-default-model"',
+          '  config:',
+          `    provider: ${JSON.stringify(prov.id)}`,
+          `    model: ${JSON.stringify(resolvedModelId)}`,
+          '',
+        ].join('\n')
+        writeFileSync(dshPatchPath, yaml, 'utf8')
+      }
+    } else if (resolvedModelId !== 'deepseek-flash') {
+      const dir = ensureTempDir()
+      dshPatchPath = path.join(dir, 'model-patch.yml')
+      writeFileSync(
+        dshPatchPath,
+        `- id: agent-default-model\n  name: "@deepseek-ai/dsh-agent-default-model"\n  config:\n    provider: deepseek-official\n    model: ${JSON.stringify(resolvedModelId)}\n`,
+        'utf8',
+      )
+    }
   }
 
   writeSse(res, 'status', {
-    label: `${allowedModel?.label ?? selectedModel} · ${mode === 'deep' ? '深度思考中…' : '正在连接引擎…'}`,
+    label: `${resolvedModelLabel} · ${mode === 'deep' ? '深度思考中…' : '正在连接引擎…'}`,
   })
 
   const { cmd, args, stdinText } = buildAgentCommand(
     spec,
     finalPrompt,
     mode,
-    selectedModel,
+    resolvedModelId,
     sessionId,
     imagePaths,
     dshPatchPath,
+    hermesCustom,
   )
   const child = spawn(cmd, args, {
     cwd: ISOLATED_CWD,
-    env: buildSpawnEnv(spec.id),
+    env: buildSpawnEnv(spec.id, extraEnv),
     stdio: ['pipe', 'pipe', 'pipe'],
   })
 
@@ -1115,7 +1417,7 @@ async function handleChat(req: IncomingMessage, res: ServerResponse) {
     } else if (!errorSent) {
       writeSse(res, 'done', {
         agent: spec.id,
-        model: allowedModel?.label ?? selectedModel,
+        model: resolvedModelLabel,
         sessionId: resolvedSessionId || undefined,
         durationMs: elapsed,
         usage: turnUsage || undefined,
