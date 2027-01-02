@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { serveAiAgent } from './aiAgent.ts'
 import { closeDatabase, serveDatabaseStatus } from './database.ts'
 import { serveHotNews } from './hotNews.ts'
 import { serveLifeDeals } from './lifeDeals.ts'
@@ -90,6 +91,11 @@ const server = createServer(async (req, res) => {
 
   if (requestUrl.pathname === '/api/services-status') {
     await serveServicesStatus(req, res)
+    return
+  }
+
+  if (requestUrl.pathname === '/api/agent' || requestUrl.pathname.startsWith('/api/agent/')) {
+    await serveAiAgent(req, res)
     return
   }
 

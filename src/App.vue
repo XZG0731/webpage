@@ -23,6 +23,7 @@ const NavigationHome = defineAsyncComponent(loadNavigationHome)
 const NewsHome = defineAsyncComponent(loadNewsHome)
 const SolarSystemHome = defineAsyncComponent(loadSolarSystemHome)
 const ServicesHome = defineAsyncComponent(() => import('@/views/ServicesHome.vue'))
+const AgentHome = defineAsyncComponent(() => import('@/views/AgentHome.vue'))
 const GachaHome = defineAsyncComponent(() => import('@/views/GachaHome.vue'))
 const SudokuHome = defineAsyncComponent(() => import('@/views/SudokuHome.vue'))
 const NeonBreakerHome = defineAsyncComponent(() => import('@/views/NeonBreakerHome.vue'))
@@ -131,6 +132,7 @@ type AppView =
   | 'monitor'
   | 'history'
   | 'services'
+  | 'agent'
   | 'gacha'
   | 'sudoku'
   | 'breaker'
@@ -154,6 +156,7 @@ function parseHash(): {
   }
   if (path === 'monitor') return { view: 'monitor', historyEraId: null, solarPlanetId: null }
   if (path === 'services') return { view: 'services', historyEraId: null, solarPlanetId: null }
+  if (path === 'agent') return { view: 'agent', historyEraId: null, solarPlanetId: null }
   if (path === 'gacha') return { view: 'gacha', historyEraId: null, solarPlanetId: null }
   if (path === 'sudoku') return { view: 'sudoku', historyEraId: null, solarPlanetId: null }
   if (path === 'breaker') return { view: 'breaker', historyEraId: null, solarPlanetId: null }
@@ -513,6 +516,11 @@ onBeforeUnmount(() => {
   />
   <ServicesHome
     v-else-if="currentView === 'services'"
+    @back="returnToGuide"
+    @gallery="closeGuide"
+  />
+  <AgentHome
+    v-else-if="currentView === 'agent'"
     @back="returnToGuide"
     @gallery="closeGuide"
   />

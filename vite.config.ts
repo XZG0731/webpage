@@ -5,6 +5,7 @@ import type { Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
 
+import { serveAiAgent } from './server/aiAgent.ts'
 import { serveDatabaseStatus } from './server/database.ts'
 import { serveHotNews } from './server/hotNews.ts'
 import { serveLifeDeals } from './server/lifeDeals.ts'
@@ -42,6 +43,9 @@ function serverStatusApi(): Plugin {
       server.middlewares.use('/api/services-status', (req, res) => {
         void serveServicesStatus(req, res)
       })
+      server.middlewares.use('/api/agent', (req, res) => {
+        void serveAiAgent(req, res)
+      })
     },
     configurePreviewServer(server) {
       server.middlewares.use('/api/server-status', (req, res) => {
@@ -67,6 +71,9 @@ function serverStatusApi(): Plugin {
       })
       server.middlewares.use('/api/services-status', (req, res) => {
         void serveServicesStatus(req, res)
+      })
+      server.middlewares.use('/api/agent', (req, res) => {
+        void serveAiAgent(req, res)
       })
     },
   }

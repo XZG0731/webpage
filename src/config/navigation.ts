@@ -1,6 +1,7 @@
 import type { Component } from 'vue'
 import {
   BookOpenText,
+  Bot,
   Boxes,
   Code2,
   Compass,
@@ -212,6 +213,12 @@ export const navCategories: readonly NavCategory[] = [
     backdropGradient:
       'radial-gradient(circle at 50% 50%, rgba(59, 130, 246, 0.26), transparent 55%), linear-gradient(155deg, #05101b 0%, #0b1e33 55%, #061220 100%)',
     links: [
+      {
+        name: 'AI 助手',
+        url: '#/agent',
+        lucideIcon: Bot,
+        hint: 'Antigravity · Hermes · DSH 多引擎流式对话（只读安全模式）',
+      },
       {
         name: '服务监控',
         url: '#/services',

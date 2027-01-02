@@ -6,6 +6,7 @@ export type TabView =
   | 'monitor'
   | 'history'
   | 'services'
+  | 'agent'
   | 'gacha'
   | 'sudoku'
   | 'breaker'
@@ -162,6 +163,17 @@ const VIEW_SPECS: Record<TabView, TabThemeSpec> = {
       <rect width="64" height="64" rx="16" fill="#0a1220"/>
       <circle cx="32" cy="32" r="16" fill="none" stroke="#38bdf8" stroke-width="3"/>
       <path d="M24 32 L30 38 L42 25" fill="none" stroke="#7dd3fc" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`,
+  },
+  agent: {
+    title: 'AI Agent · 智能助手控制台',
+    themeColor: '#060b16',
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+      <rect width="64" height="64" rx="16" fill="#060b16"/>
+      <rect x="14" y="18" width="36" height="28" rx="9" fill="none" stroke="#38bdf8" stroke-width="3"/>
+      <circle cx="25" cy="32" r="3.2" fill="#7dd3fc"/>
+      <circle cx="39" cy="32" r="3.2" fill="#7dd3fc"/>
+      <line x1="32" y1="10" x2="32" y2="18" stroke="#6366f1" stroke-width="3" stroke-linecap="round"/>
     </svg>`,
   },
   gacha: {
