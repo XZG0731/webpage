@@ -1749,7 +1749,7 @@ onBeforeUnmount(() => {
   position: fixed;
   top: 0;
   bottom: 0;
-  left: 0;
+  right: 0;
   z-index: 35;
   width: min(300px, 84vw);
   display: flex;
@@ -1757,11 +1757,11 @@ onBeforeUnmount(() => {
   gap: 0.75rem;
   padding: 3.1rem 0.9rem 0.9rem;
   background: rgba(8, 14, 28, 0.96);
-  border-right: 1px solid rgba(148, 163, 184, 0.18);
+  border-left: 1px solid rgba(148, 163, 184, 0.18);
   backdrop-filter: blur(18px);
-  transform: translateX(-102%);
+  transform: translateX(102%);
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-  box-shadow: 16px 0 40px rgba(0, 0, 0, 0.45);
+  box-shadow: -16px 0 40px rgba(0, 0, 0, 0.45);
 }
 
 .history-sidebar.is-open {
