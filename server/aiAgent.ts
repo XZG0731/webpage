@@ -37,6 +37,12 @@ interface ChatAttachmentInput {
   content: string
 }
 
+export interface AgentModelOption {
+  id: string
+  label: string
+  tag?: string
+}
+
 export interface AgentDescriptor {
   id: AgentId
   name: string
@@ -45,6 +51,8 @@ export interface AgentDescriptor {
   safetyNote: string
   available: boolean
   supportsResume: boolean
+  defaultModel: string
+  models: readonly AgentModelOption[]
 }
 
 interface AgentBinarySpec {
@@ -55,6 +63,8 @@ interface AgentBinarySpec {
   safetyNote: string
   binPath: string
   supportsResume: boolean
+  defaultModel: string
+  models: readonly AgentModelOption[]
 }
 
 const HOME_DIR = process.env.HOME || os.homedir() || '/home/ubuntu'
@@ -77,15 +87,31 @@ const AGENT_SPECS: readonly AgentBinarySpec[] = [
     safetyNote: '仅开放 web/vision 只读能力，禁用终端与本地文件工具 + 敏感信息防泄露校验',
     binPath: path.join(LOCAL_BIN, 'hermes'),
     supportsResume: true,
+    defaultModel: 'deepseek-flash',
+    models: [
+      { id: 'deepseek-flash', label: 'DeepSeek Flash', tag: '极速' },
+      { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', tag: '旗舰' },
+    ],
   },
   {
     id: 'agy',
     name: 'Antigravity (agy)',
-    subtitle: 'Gemini Helium / Neon · 只读规划',
-    description: '系统内置 Antigravity CLI，支持快速/深度双档切换、联网检索与多轮上下文记忆。',
+    subtitle: 'Gemini / Claude · 只读规划',
+    description: '系统内置 Antigravity CLI，支持多模型自由切换、联网检索与多轮上下文记忆。',
     safetyNote: 'Plan 模式 + 沙箱 + 禁用全部文件读写与终端工具 + 敏感信息防泄露校验',
     binPath: path.join(LOCAL_BIN, 'agy'),
     supportsResume: true,
+    defaultModel: 'Gemini Helium (Low)',
+    models: [
+      { id: 'Gemini Helium (Low)', label: 'Gemini Helium (Low)', tag: '极速' },
+      { id: 'Gemini Helium (Medium)', label: 'Gemini Helium (Medium)', tag: '均衡' },
+      { id: 'Gemini Neon (Low)', label: 'Gemini Neon (Low)', tag: '旗舰' },
+      { id: 'Gemini Neon (Medium)', label: 'Gemini Neon (Medium)', tag: '旗舰' },
+      { id: 'Gemini Neon (High)', label: 'Gemini Neon (High)', tag: '深度' },
+      { id: 'Gemini Carbon (Medium)', label: 'Gemini Carbon (Medium)', tag: '前沿' },
+      { id: 'Claude Sonnet 5.5 (Medium)', label: 'Claude Sonnet 5.5', tag: 'Claude' },
+      { id: 'Claude Opus 5.5 (Medium)', label: 'Claude Opus 5.5', tag: 'Claude' },
+    ],
   },
   {
     id: 'dsh',
@@ -95,6 +121,11 @@ const AGENT_SPECS: readonly AgentBinarySpec[] = [
     safetyNote: 'read-only 隔离空目录 + approval-policy never + 敏感信息防泄露校验',
     binPath: path.join(LOCAL_BIN, 'dsh'),
     supportsResume: true,
+    defaultModel: 'deepseek-flash',
+    models: [
+      { id: 'deepseek-flash', label: 'DeepSeek Flash', tag: '极速' },
+      { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', tag: '旗舰' },
+    ],
   },
 ]
 
@@ -345,6 +376,8 @@ function getAgentList(): AgentDescriptor[] {
     safetyNote: spec.safetyNote,
     available: isExecutable(spec.binPath),
     supportsResume: spec.supportsResume,
+    defaultModel: spec.defaultModel,
+    models: spec.models,
   }))
 }
 
@@ -527,11 +560,12 @@ function buildAgentCommand(
   spec: AgentBinarySpec,
   message: string,
   mode: AgentMode,
+  selectedModel: string,
   sessionId?: string,
   imagePaths: string[] = [],
+  dshPatchPath?: string,
 ): { cmd: string; args: string[]; stdinText?: string } {
   if (spec.id === 'agy') {
-    const modelName = mode === 'deep' ? 'Gemini Neon (Medium)' : 'Gemini Helium (Low)'
     const args = [
       '-p',
       message,
@@ -539,7 +573,7 @@ function buildAgentCommand(
       'plan',
       '--sandbox',
       '--model',
-      modelName,
+      selectedModel,
       '--disable-slash-commands',
       '--output-format',
       'stream-json',
@@ -560,6 +594,8 @@ function buildAgentCommand(
       '--oneshot',
       '-t',
       'web,vision',
+      '-m',
+      selectedModel,
       '--reasoning',
       mode === 'deep' ? 'high' : 'low',
       '--format',
@@ -575,7 +611,11 @@ function buildAgentCommand(
   }
 
   // dsh
-  const args = [
+  const args: string[] = []
+  if (dshPatchPath) {
+    args.push('--patch', dshPatchPath)
+  }
+  args.push(
     '--profile',
     'headless',
     '--permission-mode',
@@ -583,7 +623,7 @@ function buildAgentCommand(
     '--approval-policy',
     'never',
     '--json',
-  ]
+  )
   if (sessionId) {
     args.push('--session-id', sessionId)
   }
@@ -613,6 +653,13 @@ async function handleChat(req: IncomingMessage, res: ServerResponse) {
   }
 
   const mode: AgentMode = body.mode === 'deep' ? 'deep' : 'fast'
+  const requestedModel = typeof body.model === 'string' ? body.model.trim() : ''
+  const allowedModel = spec.models.find((m) => m.id === requestedModel)
+  const selectedModel = allowedModel
+    ? allowedModel.id
+    : spec.id === 'agy' && mode === 'deep'
+      ? 'Gemini Neon (Medium)'
+      : spec.defaultModel
   const digestSource: DigestSource | undefined =
     body.digestSource === 'tech' ||
     body.digestSource === 'world' ||
@@ -745,11 +792,32 @@ async function handleChat(req: IncomingMessage, res: ServerResponse) {
   })
   res.flushHeaders?.()
 
+  let dshPatchPath: string | undefined
+  if (spec.id === 'dsh' && selectedModel !== spec.defaultModel) {
+    if (!tempDir) {
+      tempDir = mkdtempSync(path.join(os.tmpdir(), 'webpage-agent-'))
+    }
+    dshPatchPath = path.join(tempDir, 'model-patch.yml')
+    writeFileSync(
+      dshPatchPath,
+      `- id: agent-default-model\n  name: "@deepseek-ai/dsh-agent-default-model"\n  config:\n    provider: deepseek-official\n    model: ${selectedModel}\n`,
+      'utf8',
+    )
+  }
+
   writeSse(res, 'status', {
-    label: mode === 'deep' ? '深度思考模式 · 正在分析问题…' : '正在连接引擎并思考…',
+    label: `${allowedModel?.label ?? selectedModel} · ${mode === 'deep' ? '深度思考中…' : '正在连接引擎…'}`,
   })
 
-  const { cmd, args, stdinText } = buildAgentCommand(spec, finalPrompt, mode, sessionId, imagePaths)
+  const { cmd, args, stdinText } = buildAgentCommand(
+    spec,
+    finalPrompt,
+    mode,
+    selectedModel,
+    sessionId,
+    imagePaths,
+    dshPatchPath,
+  )
   const child = spawn(cmd, args, {
     cwd: ISOLATED_CWD,
     env: buildSpawnEnv(spec.id),
@@ -1047,6 +1115,7 @@ async function handleChat(req: IncomingMessage, res: ServerResponse) {
     } else if (!errorSent) {
       writeSse(res, 'done', {
         agent: spec.id,
+        model: allowedModel?.label ?? selectedModel,
         sessionId: resolvedSessionId || undefined,
         durationMs: elapsed,
         usage: turnUsage || undefined,

@@ -36,6 +36,12 @@ type AgentId = 'agy' | 'hermes' | 'dsh'
 type AgentMode = 'fast' | 'deep'
 type DigestSource = 'tech' | 'world' | 'hot' | 'deals'
 
+interface AgentModelOption {
+  id: string
+  label: string
+  tag?: string
+}
+
 interface AgentDescriptor {
   id: AgentId
   name: string
@@ -44,6 +50,8 @@ interface AgentDescriptor {
   safetyNote: string
   available: boolean
   supportsResume: boolean
+  defaultModel: string
+  models: AgentModelOption[]
 }
 
 interface PendingAttachment {
@@ -87,6 +95,7 @@ interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
   agentId: AgentId
+  modelLabel?: string
   createdAt: string
   durationMs?: number
   usage?: TurnUsageInfo
@@ -121,6 +130,7 @@ const MAX_BINARY_BYTES = 5 * 1024 * 1024
 const STORAGE_KEY_V2 = 'webpage_ai_agent_sessions_v2'
 const STORAGE_KEY_V1 = 'webpage_ai_agent_threads_v1'
 const ACTIVE_AGENT_STORAGE_KEY = 'webpage_ai_agent_active_v1'
+const SELECTED_MODELS_STORAGE_KEY = 'webpage_ai_agent_models_v1'
 const MAX_SESSIONS_PER_AGENT = 20
 const MAX_SAVED_MESSAGES_PER_SESSION = 60
 
@@ -150,6 +160,11 @@ const loadingQuota = ref(false)
 const loadingAgents = ref(true)
 const loadError = ref('')
 const activeAgentId = ref<AgentId>('hermes')
+const selectedModelByAgent = ref<Record<AgentId, string>>({
+  hermes: 'deepseek-flash',
+  agy: 'Gemini Helium (Low)',
+  dsh: 'deepseek-flash',
+})
 const agentMode = ref<AgentMode>('fast')
 const sidebarOpen = ref(false)
 const inputText = ref('')
@@ -212,6 +227,23 @@ const activeAgent = computed(
   () => agents.value.find((item) => item.id === activeAgentId.value) ?? agents.value[0] ?? null,
 )
 
+const activeAgentModels = computed(() => activeAgent.value?.models ?? [])
+
+const activeModelId = computed({
+  get: () => selectedModelByAgent.value[activeAgentId.value] || activeAgent.value?.defaultModel || '',
+  set: (val: string) => {
+    selectedModelByAgent.value[activeAgentId.value] = val
+    try {
+      window.localStorage.setItem(
+        SELECTED_MODELS_STORAGE_KEY,
+        JSON.stringify(selectedModelByAgent.value),
+      )
+    } catch {
+      // ignore
+    }
+  },
+})
+
 const currentAgentSessions = computed(() => sessionsByAgent.value[activeAgentId.value])
 
 const activeSession = computed(() => {
@@ -271,6 +303,15 @@ function loadPersistedState() {
     const savedAgent = window.localStorage.getItem(ACTIVE_AGENT_STORAGE_KEY)
     if (savedAgent === 'hermes' || savedAgent === 'agy' || savedAgent === 'dsh') {
       activeAgentId.value = savedAgent
+    }
+    const savedModelsRaw = window.localStorage.getItem(SELECTED_MODELS_STORAGE_KEY)
+    if (savedModelsRaw) {
+      const parsedModels = JSON.parse(savedModelsRaw) as Partial<Record<AgentId, string>>
+      for (const id of ['hermes', 'agy', 'dsh'] as const) {
+        if (typeof parsedModels[id] === 'string' && parsedModels[id]) {
+          selectedModelByAgent.value[id] = parsedModels[id]!
+        }
+      }
     }
 
     const rawV2 = window.localStorage.getItem(STORAGE_KEY_V2)
@@ -414,6 +455,12 @@ async function fetchAgents() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const data = (await res.json()) as { agents?: AgentDescriptor[] }
     agents.value = data.agents ?? []
+    for (const a of agents.value) {
+      const cur = selectedModelByAgent.value[a.id]
+      if (!a.models?.some((m) => m.id === cur)) {
+        selectedModelByAgent.value[a.id] = a.defaultModel
+      }
+    }
     const firstAvailable = agents.value.find((a) => a.available)
     if (firstAvailable && !agents.value.some((a) => a.id === activeAgentId.value && a.available)) {
       activeAgentId.value = firstAvailable.id
@@ -763,6 +810,7 @@ async function sendMessage(digestSource?: DigestSource) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         agent: agentId,
+        model: activeModelId.value || undefined,
         mode: agentMode.value,
         message: prompt,
         digestSource,
@@ -833,6 +881,9 @@ async function sendMessage(digestSource?: DigestSource) {
             }
             if (typeof payload.durationMs === 'number') {
               assistantMsg.durationMs = payload.durationMs
+            }
+            if (typeof payload.model === 'string' && payload.model) {
+              assistantMsg.modelLabel = payload.model
             }
             if (payload.usage && typeof payload.usage === 'object') {
               const u = payload.usage as Partial<TurnUsageInfo>
@@ -1175,6 +1226,7 @@ onBeforeUnmount(() => {
               <span class="msg-role">
                 {{ msg.role === 'user' ? '你' : activeAgent?.name ?? msg.agentId }}
               </span>
+              <span v-if="msg.modelLabel" class="msg-model">{{ msg.modelLabel }}</span>
               <span class="msg-time">{{ msg.createdAt }}</span>
               <span v-if="msg.durationMs" class="msg-dur">
                 {{ (msg.durationMs / 1000).toFixed(1) }}s
@@ -1310,6 +1362,19 @@ onBeforeUnmount(() => {
           >
             <Paperclip :size="17" />
           </button>
+
+          <select
+            v-if="activeAgentModels.length > 0"
+            v-model="activeModelId"
+            class="model-select"
+            :disabled="isStreaming || !activeAgent?.available"
+            aria-label="选择模型"
+            title="切换当前 Agent 使用的模型"
+          >
+            <option v-for="m in activeAgentModels" :key="m.id" :value="m.id">
+              {{ m.label }}{{ m.tag ? ` · ${m.tag}` : '' }}
+            </option>
+          </select>
 
           <button
             type="button"
@@ -2157,6 +2222,15 @@ onBeforeUnmount(() => {
   color: #e0f2fe;
 }
 
+.msg-model {
+  padding: 0.05rem 0.42rem;
+  border-radius: 999px;
+  font-size: 0.67rem;
+  color: #e9d5ff;
+  background: rgba(139, 92, 246, 0.16);
+  border: 1px solid rgba(167, 139, 250, 0.28);
+}
+
 .msg-dur,
 .msg-tok {
   padding: 0.06rem 0.4rem;
@@ -2673,6 +2747,34 @@ onBeforeUnmount(() => {
 
 .attach-btn:disabled {
   opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.model-select {
+  height: 36px;
+  max-width: 195px;
+  padding: 0 0.58rem;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.86);
+  color: #e2efff;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  outline: none;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.model-select:hover:not(:disabled),
+.model-select:focus {
+  border-color: var(--accent-border);
+  background: rgba(20, 32, 56, 0.95);
+}
+
+.model-select:disabled {
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
