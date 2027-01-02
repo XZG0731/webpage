@@ -1230,15 +1230,23 @@ onBeforeUnmount(() => {
 
     <header class="agent-header">
       <div class="header-left">
-        <button type="button" class="nav-btn" title="历史会话" @click="sidebarOpen = !sidebarOpen">
+        <button
+          type="button"
+          class="session-pill-btn"
+          :class="{ 'is-open': sidebarOpen }"
+          title="展开/收起历史会话"
+          @click="sidebarOpen = !sidebarOpen"
+        >
           <PanelLeft :size="15" />
-          <span class="hide-xs">会话 ({{ currentAgentSessions.length }})</span>
+          <span class="hide-xs">历史会话</span>
+          <span class="session-pill-count">{{ currentAgentSessions.length }}</span>
         </button>
+        <span class="header-divider" aria-hidden="true" />
         <button type="button" class="nav-btn" @click="emit('back')">
           <ArrowLeft :size="15" />
           <span class="hide-xs">导航</span>
         </button>
-        <button type="button" class="nav-btn nav-btn--ghost" @click="emit('gallery')">
+        <button type="button" class="nav-btn nav-btn--ghost" title="返回首页" @click="emit('gallery')">
           <Home :size="15" />
         </button>
       </div>
@@ -1530,64 +1538,14 @@ onBeforeUnmount(() => {
             @change="handleFileInputChange"
           />
 
-          <button
-            type="button"
-            class="attach-btn"
-            title="添加代码、文档(PDF/Word)或图片（支持拖拽/粘贴）"
-            :disabled="isStreaming || !activeAgent?.available || pendingAttachments.length >= MAX_ATTACHMENTS"
-            @click="triggerFilePicker"
-          >
-            <Paperclip :size="17" />
-          </button>
-
-          <select
-            v-if="groupedActiveModels.length > 0"
-            v-model="activeModelId"
-            class="model-select"
-            :disabled="isStreaming || !activeAgent?.available"
-            aria-label="选择模型"
-            title="按 Provider 分组切换模型"
-          >
-            <optgroup v-for="grp in groupedActiveModels" :key="grp.group" :label="grp.group">
-              <option v-for="m in grp.items" :key="m.id" :value="m.id">
-                {{ m.label }}{{ m.tag ? ` · ${m.tag}` : '' }}
-              </option>
-            </optgroup>
-          </select>
-
-          <button
-            v-if="supportsCustomModels"
-            type="button"
-            class="custom-model-btn"
-            :disabled="isStreaming"
-            title="添加或管理自定义模型"
-            @click="openCustomModelModal"
-          >
-            <Plus :size="13" />
-            <span>自定义</span>
-          </button>
-
-          <button
-            type="button"
-            class="mode-toggle"
-            :class="{ 'is-deep': agentMode === 'deep' }"
-            :disabled="isStreaming"
-            :title="agentMode === 'fast' ? '当前：快速模式（点击切换深度思考）' : '当前：深度思考模式（点击切换快速）'"
-            @click="agentMode = agentMode === 'fast' ? 'deep' : 'fast'"
-          >
-            <Brain v-if="agentMode === 'deep'" :size="14" />
-            <Zap v-else :size="14" />
-            <span>{{ agentMode === 'deep' ? '深度' : '快速' }}</span>
-          </button>
-
           <textarea
             ref="textareaRef"
             v-model="inputText"
-            rows="1"
+            rows="2"
             class="composer-input"
             :placeholder="
               activeAgent
-                ? `向 ${activeAgent.name} 提问，或拖入代码/PDF/Word/图片…（Enter 发送）`
+                ? `向 ${activeAgent.name} 提问，或拖入代码 / PDF / Word / 图片…`
                 : '输入问题…'
             "
             :disabled="isStreaming || !activeAgent?.available"
@@ -1596,26 +1554,84 @@ onBeforeUnmount(() => {
             @paste="handlePaste"
           />
 
-          <button
-            v-if="isStreaming"
-            type="button"
-            class="send-btn send-btn--stop"
-            title="停止生成"
-            @click="stopStreaming"
-          >
-            <Square :size="14" />
-            <span>停止</span>
-          </button>
-          <button
-            v-else
-            type="button"
-            class="send-btn"
-            :disabled="(!inputText.trim() && pendingAttachments.length === 0) || !activeAgent?.available"
-            @click="sendMessage()"
-          >
-            <Send :size="14" />
-            <span>发送</span>
-          </button>
+          <div class="composer-toolbar">
+            <div class="composer-toolbar__left">
+              <button
+                type="button"
+                class="attach-btn"
+                title="添加代码、文档(PDF/Word)或图片（支持拖拽/粘贴）"
+                :disabled="isStreaming || !activeAgent?.available || pendingAttachments.length >= MAX_ATTACHMENTS"
+                @click="triggerFilePicker"
+              >
+                <Paperclip :size="15" />
+                <span class="hide-xs">附件</span>
+              </button>
+
+              <select
+                v-if="groupedActiveModels.length > 0"
+                v-model="activeModelId"
+                class="model-select"
+                :disabled="isStreaming || !activeAgent?.available"
+                aria-label="选择模型"
+                title="按 Provider 分组切换模型"
+              >
+                <optgroup v-for="grp in groupedActiveModels" :key="grp.group" :label="grp.group">
+                  <option v-for="m in grp.items" :key="m.id" :value="m.id">
+                    {{ m.label }}{{ m.tag ? ` · ${m.tag}` : '' }}
+                  </option>
+                </optgroup>
+              </select>
+
+              <button
+                v-if="supportsCustomModels"
+                type="button"
+                class="custom-model-btn"
+                :disabled="isStreaming"
+                title="添加或管理自定义模型"
+                @click="openCustomModelModal"
+              >
+                <Plus :size="13" />
+                <span>自定义</span>
+              </button>
+
+              <button
+                type="button"
+                class="mode-toggle"
+                :class="{ 'is-deep': agentMode === 'deep' }"
+                :disabled="isStreaming"
+                :title="agentMode === 'fast' ? '当前：快速模式（点击切换深度思考）' : '当前：深度思考模式（点击切换快速）'"
+                @click="agentMode = agentMode === 'fast' ? 'deep' : 'fast'"
+              >
+                <Brain v-if="agentMode === 'deep'" :size="14" />
+                <Zap v-else :size="14" />
+                <span>{{ agentMode === 'deep' ? '深度' : '快速' }}</span>
+              </button>
+            </div>
+
+            <div class="composer-toolbar__right">
+              <span class="composer-shortcut hide-xs">Enter 发送 · Shift+Enter 换行</span>
+              <button
+                v-if="isStreaming"
+                type="button"
+                class="send-btn send-btn--stop"
+                title="停止生成"
+                @click="stopStreaming"
+              >
+                <Square :size="13" />
+                <span>停止</span>
+              </button>
+              <button
+                v-else
+                type="button"
+                class="send-btn"
+                :disabled="(!inputText.trim() && pendingAttachments.length === 0) || !activeAgent?.available"
+                @click="sendMessage()"
+              >
+                <Send :size="13" />
+                <span>发送</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </footer>
@@ -1739,7 +1755,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  padding: 0.9rem;
+  padding: 3.1rem 0.9rem 0.9rem;
   background: rgba(8, 14, 28, 0.96);
   border-right: 1px solid rgba(148, 163, 184, 0.18);
   backdrop-filter: blur(18px);
@@ -1870,7 +1886,7 @@ onBeforeUnmount(() => {
   color: #fca5a5;
 }
 
-/* Header */
+/* Header (offset below top-center QQ Music dock notch) */
 .agent-header {
   position: relative;
   z-index: 2;
@@ -1878,10 +1894,61 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding: 0.76rem 1.2rem;
+  padding: 2.85rem 1.25rem 0.78rem;
   border-bottom: 1px solid rgba(148, 163, 184, 0.14);
-  background: rgba(7, 12, 24, 0.76);
+  background: rgba(7, 12, 24, 0.78);
   backdrop-filter: blur(16px);
+}
+
+.session-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.38rem 0.56rem 0.38rem 0.72rem;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border);
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.85), var(--accent-soft));
+  color: #f1f5f9;
+  font: inherit;
+  font-size: 0.79rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
+  transition: transform 0.15s ease, box-shadow 0.18s ease, filter 0.16s ease;
+}
+
+.session-pill-btn:hover,
+.session-pill-btn.is-open {
+  transform: translateY(-1px);
+  filter: brightness(1.1);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32), 0 0 0 1px var(--accent-soft);
+}
+
+.session-pill-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 0.36rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #050914;
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-page.theme-dsh .session-pill-count,
+.agent-page.theme-agy .session-pill-count {
+  color: #ffffff;
+}
+
+.header-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 0.15rem;
+  background: rgba(148, 163, 184, 0.22);
 }
 
 .header-left,
@@ -2381,12 +2448,12 @@ onBeforeUnmount(() => {
 
 .msg-bubble {
   max-width: min(84%, 760px);
-  padding: 0.88rem 1.08rem;
+  padding: 0.95rem 1.15rem;
   border-radius: 18px;
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  background: rgba(12, 21, 39, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(12, 21, 39, 0.86);
   backdrop-filter: blur(14px);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.24);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .msg-row--assistant .msg-bubble {
@@ -2900,31 +2967,58 @@ onBeforeUnmount(() => {
 
 .composer-box {
   display: flex;
-  align-items: flex-end;
-  gap: 0.48rem;
-  padding: 0.5rem 0.6rem;
-  border-radius: 16px;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  background: rgba(13, 21, 38, 0.88);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.72rem 0.85rem 0.62rem;
+  border-radius: 18px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(12, 20, 38, 0.92);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .composer-box:focus-within {
   border-color: var(--accent-border);
-  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.34), 0 0 0 1px var(--accent-soft);
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.4), 0 0 0 1px var(--accent-soft);
+}
+
+.composer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+  flex-wrap: wrap;
+}
+
+.composer-toolbar__left,
+.composer-toolbar__right {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  flex-wrap: wrap;
+}
+
+.composer-shortcut {
+  font-size: 0.7rem;
+  color: rgba(148, 163, 184, 0.66);
+  margin-right: 0.25rem;
 }
 
 .attach-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  gap: 0.3rem;
+  height: 32px;
+  padding: 0 0.62rem;
+  border-radius: 9px;
   border: 1px solid rgba(148, 163, 184, 0.2);
   background: rgba(15, 23, 42, 0.72);
   color: #cbd5e1;
+  font: inherit;
+  font-size: 0.75rem;
   cursor: pointer;
   flex-shrink: 0;
   transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
@@ -2942,15 +3036,15 @@ onBeforeUnmount(() => {
 }
 
 .model-select {
-  height: 36px;
-  max-width: 195px;
-  padding: 0 0.58rem;
-  border-radius: 10px;
+  height: 32px;
+  max-width: 220px;
+  padding: 0 0.56rem;
+  border-radius: 9px;
   border: 1px solid rgba(148, 163, 184, 0.22);
   background: rgba(15, 23, 42, 0.86);
   color: #e2efff;
   font: inherit;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
@@ -2973,9 +3067,9 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 0.22rem;
-  height: 36px;
-  padding: 0 0.56rem;
-  border-radius: 10px;
+  height: 32px;
+  padding: 0 0.54rem;
+  border-radius: 9px;
   border: 1px dashed rgba(148, 163, 184, 0.34);
   background: rgba(15, 23, 42, 0.6);
   color: #cbd5e1;
@@ -3134,14 +3228,14 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 0.28rem;
-  height: 36px;
-  padding: 0 0.62rem;
-  border-radius: 10px;
+  height: 32px;
+  padding: 0 0.58rem;
+  border-radius: 9px;
   border: 1px solid rgba(148, 163, 184, 0.2);
   background: rgba(15, 23, 42, 0.72);
   color: #cbd5e1;
   font: inherit;
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
@@ -3165,36 +3259,36 @@ onBeforeUnmount(() => {
 }
 
 .composer-input {
-  flex: 1;
-  min-height: 24px;
+  width: 100%;
+  min-height: 44px;
   max-height: 160px;
-  padding: 0.42rem 0.2rem;
+  padding: 0.1rem 0.15rem;
   border: 0;
   outline: none;
   resize: none;
   background: transparent;
   color: #f1f5f9;
   font: inherit;
-  font-size: 0.9rem;
-  line-height: 1.5;
+  font-size: 0.92rem;
+  line-height: 1.55;
 }
 
 .composer-input::placeholder {
-  color: rgba(148, 163, 184, 0.7);
+  color: rgba(148, 163, 184, 0.68);
 }
 
 .send-btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.36rem;
-  height: 36px;
-  padding: 0 0.95rem;
-  border-radius: 10px;
+  gap: 0.34rem;
+  height: 32px;
+  padding: 0 0.9rem;
+  border-radius: 9px;
   border: 0;
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
   color: #050914;
   font: inherit;
-  font-size: 0.84rem;
+  font-size: 0.8rem;
   font-weight: 700;
   cursor: pointer;
   flex-shrink: 0;
@@ -3223,7 +3317,7 @@ onBeforeUnmount(() => {
 
 @media (max-width: 720px) {
   .agent-header {
-    padding: 0.68rem 0.8rem;
+    padding: 2.65rem 0.8rem 0.65rem;
   }
 
   .safety-badge,
