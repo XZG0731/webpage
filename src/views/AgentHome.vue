@@ -63,6 +63,25 @@ interface MessageAttachmentBadge {
   previewUrl?: string
 }
 
+interface AgentQuotaInfo {
+  kind: 'percent' | 'balance' | 'unknown'
+  label: string
+  summary: string
+  detail?: string
+  primaryPercent?: number
+  secondaryPercent?: number
+  balance?: number
+  currency?: string
+  available: boolean
+}
+
+interface TurnUsageInfo {
+  inputTokens: number
+  outputTokens: number
+  totalTokens: number
+  estimated?: boolean
+}
+
 interface ChatMessage {
   id: string
   role: 'user' | 'assistant'
@@ -70,6 +89,7 @@ interface ChatMessage {
   agentId: AgentId
   createdAt: string
   durationMs?: number
+  usage?: TurnUsageInfo
   error?: string
   streaming?: boolean
   statusLabel?: string
@@ -125,6 +145,8 @@ function createEmptySession(): ChatSession {
 }
 
 const agents = ref<AgentDescriptor[]>([])
+const quotas = ref<Partial<Record<AgentId, AgentQuotaInfo>>>({})
+const loadingQuota = ref(false)
 const loadingAgents = ref(true)
 const loadError = ref('')
 const activeAgentId = ref<AgentId>('hermes')
@@ -197,6 +219,44 @@ const activeSession = computed(() => {
   const targetId = activeSessionIdByAgent.value[activeAgentId.value]
   return list.find((s) => s.id === targetId) ?? list[0]!
 })
+
+function sumSessionTokens(session: ChatSession): { input: number; output: number; total: number } {
+  let input = 0
+  let output = 0
+  let total = 0
+  for (const m of session.messages) {
+    if (m.usage) {
+      input += m.usage.inputTokens || 0
+      output += m.usage.outputTokens || 0
+      total += m.usage.totalTokens || 0
+    }
+  }
+  return { input, output, total }
+}
+
+const activeSessionUsage = computed(() => sumSessionTokens(activeSession.value))
+
+function formatTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`
+  return String(n)
+}
+
+async function fetchQuotas(force = false) {
+  loadingQuota.value = true
+  try {
+    const res = await fetch(`./api/agent/quota${force ? '?refresh=1' : ''}`, { cache: 'no-store' })
+    if (!res.ok) return
+    const data = (await res.json()) as { quotas?: Partial<Record<AgentId, AgentQuotaInfo>> }
+    if (data.quotas) {
+      quotas.value = data.quotas
+    }
+  } catch {
+    // ignore quota fetch errors
+  } finally {
+    loadingQuota.value = false
+  }
+}
 
 const lastAssistantMsgId = computed(() => {
   const msgs = activeSession.value.messages
@@ -774,6 +834,17 @@ async function sendMessage(digestSource?: DigestSource) {
             if (typeof payload.durationMs === 'number') {
               assistantMsg.durationMs = payload.durationMs
             }
+            if (payload.usage && typeof payload.usage === 'object') {
+              const u = payload.usage as Partial<TurnUsageInfo>
+              if (typeof u.totalTokens === 'number' && u.totalTokens > 0) {
+                assistantMsg.usage = {
+                  inputTokens: Number(u.inputTokens ?? 0),
+                  outputTokens: Number(u.outputTokens ?? 0),
+                  totalTokens: u.totalTokens,
+                  estimated: Boolean(u.estimated),
+                }
+              }
+            }
           } else if (currentEvent === 'error') {
             assistantMsg.error =
               typeof payload.message === 'string' ? payload.message : 'Agent 执行出错'
@@ -818,6 +889,7 @@ async function sendMessage(digestSource?: DigestSource) {
     }
     isStreaming.value = false
     savePersistedState()
+    void fetchQuotas(true)
     void scrollToBottom()
   }
 }
@@ -846,6 +918,7 @@ function autoResizeTextarea() {
 onMounted(() => {
   loadPersistedState()
   void fetchAgents()
+  void fetchQuotas()
   void scrollToBottom()
   window.addEventListener('keydown', handleGlobalKeydown)
 })
@@ -908,7 +981,11 @@ onBeforeUnmount(() => {
           <div class="sidebar-item__main">
             <span class="sidebar-item__title">{{ s.title }}</span>
             <span class="sidebar-item__meta">
-              {{ s.messages.length }} 条消息 · {{ formatSessionDate(s.updatedAt) }}
+              {{ s.messages.length }} 条消息
+              <template v-if="sumSessionTokens(s).total > 0">
+                · {{ formatTokens(sumSessionTokens(s).total) }} tok
+              </template>
+              · {{ formatSessionDate(s.updatedAt) }}
             </span>
           </div>
           <button
@@ -992,13 +1069,46 @@ onBeforeUnmount(() => {
               </span>
             </div>
             <div class="agent-card__sub">{{ item.subtitle }}</div>
+            <div v-if="quotas[item.id]" class="agent-card__quota" :title="quotas[item.id]?.detail || quotas[item.id]?.summary">
+              <span class="quota-text">{{ quotas[item.id]?.summary }}</span>
+              <span
+                v-if="quotas[item.id]?.kind === 'percent' && quotas[item.id]?.primaryPercent !== undefined"
+                class="quota-bar"
+              >
+                <span
+                  class="quota-bar__fill"
+                  :style="{ width: `${Math.max(0, Math.min(100, quotas[item.id]?.primaryPercent ?? 0))}%` }"
+                />
+              </span>
+            </div>
           </div>
         </button>
       </div>
 
       <div v-if="activeAgent" class="safety-strip">
-        <Terminal :size="12" />
-        <span>当前隔离策略：{{ activeAgent.safetyNote }}</span>
+        <div class="safety-strip__left">
+          <Terminal :size="12" />
+          <span>{{ activeAgent.safetyNote }}</span>
+        </div>
+        <div class="safety-strip__right">
+          <span
+            v-if="activeSessionUsage.total > 0"
+            class="session-usage-pill"
+            :title="`输入 ${activeSessionUsage.input} · 输出 ${activeSessionUsage.output}`"
+          >
+            本对话 {{ formatTokens(activeSessionUsage.total) }} tok
+          </span>
+          <button
+            type="button"
+            class="quota-refresh-btn"
+            :disabled="loadingQuota"
+            title="刷新各 Agent 实时额度"
+            @click="fetchQuotas(true)"
+          >
+            <RefreshCw :size="11" :class="{ 'is-spin': loadingQuota }" />
+            <span>{{ loadingQuota ? '刷新额度…' : '刷新额度' }}</span>
+          </button>
+        </div>
       </div>
     </section>
 
@@ -1068,6 +1178,13 @@ onBeforeUnmount(() => {
               <span class="msg-time">{{ msg.createdAt }}</span>
               <span v-if="msg.durationMs" class="msg-dur">
                 {{ (msg.durationMs / 1000).toFixed(1) }}s
+              </span>
+              <span
+                v-if="msg.usage && msg.usage.totalTokens > 0"
+                class="msg-tok"
+                :title="`输入 ${msg.usage.inputTokens} · 输出 ${msg.usage.outputTokens}${msg.usage.estimated ? '（估算）' : ''}`"
+              >
+                {{ msg.usage.estimated ? '~' : '' }}{{ formatTokens(msg.usage.totalTokens) }} tok
               </span>
               <div class="msg-actions">
                 <button
@@ -1732,14 +1849,91 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
 }
 
-.safety-strip {
-  max-width: 960px;
-  margin: 0.42rem auto 0;
+.agent-card__quota {
   display: flex;
   align-items: center;
-  gap: 0.36rem;
+  gap: 0.45rem;
+  margin-top: 0.14rem;
+  font-size: 0.69rem;
+  color: #6ee7b7;
+}
+
+.quota-text {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.quota-bar {
+  flex: 1;
+  max-width: 72px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+
+.quota-bar__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #34d399, #38bdf8);
+}
+
+.safety-strip {
+  max-width: 960px;
+  margin: 0.44rem auto 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
   font-size: 0.71rem;
   color: rgba(148, 179, 214, 0.78);
+}
+
+.safety-strip__left,
+.safety-strip__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.session-usage-pill {
+  padding: 0.1rem 0.48rem;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: #bae6fd;
+  font-variant-numeric: tabular-nums;
+}
+
+.quota-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.26rem;
+  padding: 0.12rem 0.48rem;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.65);
+  color: #cbd5e1;
+  font: inherit;
+  font-size: 0.69rem;
+  cursor: pointer;
+}
+
+.quota-refresh-btn:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  color: #ffffff;
+}
+
+.is-spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .switcher-hint {
@@ -1963,10 +2157,17 @@ onBeforeUnmount(() => {
   color: #e0f2fe;
 }
 
-.msg-dur {
+.msg-dur,
+.msg-tok {
   padding: 0.06rem 0.4rem;
   border-radius: 999px;
   background: rgba(148, 163, 184, 0.16);
+  font-variant-numeric: tabular-nums;
+}
+
+.msg-tok {
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.12);
 }
 
 .msg-actions {

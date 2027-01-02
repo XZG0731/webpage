@@ -1,12 +1,34 @@
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { accessSync, constants, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
+import { promisify } from 'node:util'
+
+const execFileAsync = promisify(execFile)
 
 export type AgentId = 'agy' | 'hermes' | 'dsh'
 export type AgentMode = 'fast' | 'deep'
 export type DigestSource = 'tech' | 'world' | 'hot' | 'deals'
+
+export interface AgentQuotaInfo {
+  kind: 'percent' | 'balance' | 'unknown'
+  label: string
+  summary: string
+  detail?: string
+  primaryPercent?: number
+  secondaryPercent?: number
+  balance?: number
+  currency?: string
+  available: boolean
+}
+
+export interface TurnUsageInfo {
+  inputTokens: number
+  outputTokens: number
+  totalTokens: number
+  estimated?: boolean
+}
 
 interface ChatAttachmentInput {
   name: string
@@ -177,10 +199,132 @@ function redactSensitiveOutput(text: string): string {
 }
 
 let activeRuns = 0
-const usageStats: Record<AgentId, { calls: number; totalDurationMs: number }> = {
-  hermes: { calls: 0, totalDurationMs: 0 },
-  agy: { calls: 0, totalDurationMs: 0 },
-  dsh: { calls: 0, totalDurationMs: 0 },
+const usageStats: Record<AgentId, { calls: number; totalDurationMs: number; totalTokens: number }> = {
+  hermes: { calls: 0, totalDurationMs: 0, totalTokens: 0 },
+  agy: { calls: 0, totalDurationMs: 0, totalTokens: 0 },
+  dsh: { calls: 0, totalDurationMs: 0, totalTokens: 0 },
+}
+
+const QUOTA_CACHE_TTL_MS = 300_000
+let quotaCache: { updatedAt: number; data: Record<AgentId, AgentQuotaInfo> } | null = null
+
+async function fetchAgyQuota(): Promise<AgentQuotaInfo> {
+  const agyBin = path.join(LOCAL_BIN, 'agy')
+  if (!isExecutable(agyBin)) {
+    return { kind: 'unknown', label: 'Antigravity 额度', summary: '未安装', available: false }
+  }
+  try {
+    const { stdout } = await execFileAsync(agyBin, ['usage'], {
+      timeout: 25_000,
+      cwd: ISOLATED_CWD,
+      env: buildSpawnEnv('agy'),
+    })
+    let gemini5h: number | undefined
+    let geminiWeek: number | undefined
+    let claude5h: number | undefined
+    let claudeWeek: number | undefined
+    for (const line of stdout.split(/\r?\n/)) {
+      const parts = line.split('\t').map((s) => s.trim())
+      if (parts.length < 3) continue
+      const [group, metric, pctRaw] = parts
+      const pct = Number.parseInt((pctRaw ?? '').replace('%', ''), 10)
+      if (!Number.isFinite(pct)) continue
+      if (group?.toLowerCase().includes('gemini')) {
+        if (metric?.toLowerCase().includes('five hour')) gemini5h = pct
+        else if (metric?.toLowerCase().includes('weekly')) geminiWeek = pct
+      } else if (group?.toLowerCase().includes('claude')) {
+        if (metric?.toLowerCase().includes('five hour')) claude5h = pct
+        else if (metric?.toLowerCase().includes('weekly')) claudeWeek = pct
+      }
+    }
+    const primary = gemini5h ?? geminiWeek
+    const secondary = geminiWeek
+    const summaryParts: string[] = []
+    if (gemini5h !== undefined) summaryParts.push(`5h ${gemini5h}%`)
+    if (geminiWeek !== undefined) summaryParts.push(`周 ${geminiWeek}%`)
+    const detailParts: string[] = []
+    if (gemini5h !== undefined || geminiWeek !== undefined) {
+      detailParts.push(`Gemini 5h: ${gemini5h ?? '-'}% · 周: ${geminiWeek ?? '-'}%`)
+    }
+    if (claude5h !== undefined || claudeWeek !== undefined) {
+      detailParts.push(`Claude/GPT 5h: ${claude5h ?? '-'}% · 周: ${claudeWeek ?? '-'}%`)
+    }
+    return {
+      kind: 'percent',
+      label: 'Gemini 剩余额度',
+      summary: summaryParts.join(' · ') || '已就绪',
+      detail: detailParts.join(' | ') || undefined,
+      primaryPercent: primary,
+      secondaryPercent: secondary,
+      available: true,
+    }
+  } catch {
+    return { kind: 'unknown', label: 'Gemini 剩余额度', summary: '获取失败', available: false }
+  }
+}
+
+async function fetchDeepSeekBalance(): Promise<AgentQuotaInfo> {
+  const key = process.env.DEEPSEEK_API_KEY || readDshCredentialRef('DEEPSEEK_API_KEY')
+  if (!key) {
+    return { kind: 'unknown', label: 'DeepSeek 余额', summary: '未配置密钥', available: false }
+  }
+  try {
+    const res = await fetch('https://api.deepseek.com/user/balance', {
+      headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000),
+    })
+    if (!res.ok) {
+      return { kind: 'unknown', label: 'DeepSeek 余额', summary: `HTTP ${res.status}`, available: false }
+    }
+    const data = (await res.json()) as {
+      is_available?: boolean
+      balance_infos?: Array<{
+        currency?: string
+        total_balance?: string
+        granted_balance?: string
+        topped_up_balance?: string
+      }>
+    }
+    const info = data.balance_infos?.[0]
+    const currency = info?.currency || 'CNY'
+    const symbol = currency === 'CNY' ? '¥' : '$'
+    const total = Number.parseFloat(info?.total_balance ?? '0')
+    const formatted = Number.isFinite(total) ? `${symbol}${total.toFixed(2)}` : '未知'
+    return {
+      kind: 'balance',
+      label: 'DeepSeek 余额',
+      summary: `余额 ${formatted}`,
+      detail: `可用状态：${data.is_available ? '正常' : '不可用'} · 充值余额 ${symbol}${info?.topped_up_balance ?? '0'} · 赠金 ${symbol}${info?.granted_balance ?? '0'}（Hermes 与 DSH 共享 DeepSeek 账户）`,
+      balance: Number.isFinite(total) ? total : undefined,
+      currency,
+      available: Boolean(data.is_available),
+    }
+  } catch {
+    return { kind: 'unknown', label: 'DeepSeek 余额', summary: '查询超时', available: false }
+  }
+}
+
+async function getAllQuotas(forceRefresh = false): Promise<{
+  updatedAt: string
+  quotas: Record<AgentId, AgentQuotaInfo>
+}> {
+  if (!forceRefresh && quotaCache && Date.now() - quotaCache.updatedAt < QUOTA_CACHE_TTL_MS) {
+    return {
+      updatedAt: new Date(quotaCache.updatedAt).toISOString(),
+      quotas: quotaCache.data,
+    }
+  }
+  const [agyQuota, dsQuota] = await Promise.all([fetchAgyQuota(), fetchDeepSeekBalance()])
+  const data: Record<AgentId, AgentQuotaInfo> = {
+    hermes: { ...dsQuota },
+    agy: agyQuota,
+    dsh: { ...dsQuota },
+  }
+  quotaCache = { updatedAt: Date.now(), data }
+  return {
+    updatedAt: new Date(quotaCache.updatedAt).toISOString(),
+    quotas: data,
+  }
 }
 
 function isExecutable(filePath: string): boolean {
@@ -621,6 +765,7 @@ async function handleChat(req: IncomingMessage, res: ServerResponse) {
 
   let resolvedSessionId = sessionId ?? ''
   let emittedText = ''
+  let turnUsage: TurnUsageInfo | null = null
   let hasStartedStreaming = false
   let stderrBuf = ''
   let stdoutLineBuf = ''
@@ -739,6 +884,15 @@ async function handleChat(req: IncomingMessage, res: ServerResponse) {
         if (!emittedText && typeof r.response === 'string' && r.response) {
           emitDelta(r.response)
         }
+        if (r.usage && typeof r.usage === 'object') {
+          const u = r.usage as Record<string, unknown>
+          const inputTokens = Number(u.input_tokens ?? 0)
+          const outputTokens = Number(u.output_tokens ?? 0)
+          const totalTokens = Number(u.total_tokens ?? inputTokens + outputTokens)
+          if (totalTokens > 0) {
+            turnUsage = { inputTokens, outputTokens, totalTokens }
+          }
+        }
         if (r.status && r.status !== 'SUCCESS' && !errorSent) {
           errorSent = true
           writeSse(res, 'error', {
@@ -773,6 +927,15 @@ async function handleChat(req: IncomingMessage, res: ServerResponse) {
         if (!emittedText && typeof evt.text === 'string' && evt.text) {
           emitDelta(evt.text)
         }
+        if (evt.tokens && typeof evt.tokens === 'object') {
+          const t = evt.tokens as Record<string, unknown>
+          const inputTokens = Number(t.input ?? 0)
+          const outputTokens = Number(t.output ?? 0)
+          const totalTokens = Number(t.total ?? inputTokens + outputTokens)
+          if (totalTokens > 0) {
+            turnUsage = { inputTokens, outputTokens, totalTokens }
+          }
+        }
         if (typeof evt.error === 'string' && evt.error && !errorSent) {
           errorSent = true
           writeSse(res, 'error', { message: evt.error })
@@ -800,6 +963,15 @@ async function handleChat(req: IncomingMessage, res: ServerResponse) {
       }
       if (!emittedText && typeof evt.text === 'string' && evt.text) {
         emitDelta(evt.text)
+      }
+      if (evt.usage && typeof evt.usage === 'object') {
+        const u = evt.usage as Record<string, unknown>
+        const inputTokens = Number(u.input_tokens ?? u.prompt_tokens ?? u.inputTokens ?? 0)
+        const outputTokens = Number(u.output_tokens ?? u.completion_tokens ?? u.outputTokens ?? 0)
+        const totalTokens = Number(u.total_tokens ?? u.totalTokens ?? inputTokens + outputTokens)
+        if (totalTokens > 0) {
+          turnUsage = { inputTokens, outputTokens, totalTokens }
+        }
       }
       if (evt.reason && typeof evt.reason === 'object') {
         const reason = evt.reason as Record<string, unknown>
@@ -850,8 +1022,21 @@ async function handleChat(req: IncomingMessage, res: ServerResponse) {
     flushPendingOutput()
 
     const elapsed = Date.now() - startedAt
+    if (!turnUsage && emittedText) {
+      const estIn = Math.max(1, Math.round(rawMessage.length * 0.7))
+      const estOut = Math.max(1, Math.round(emittedText.length * 0.7))
+      turnUsage = {
+        inputTokens: estIn,
+        outputTokens: estOut,
+        totalTokens: estIn + estOut,
+        estimated: true,
+      }
+    }
     usageStats[spec.id].calls += 1
     usageStats[spec.id].totalDurationMs += elapsed
+    if (turnUsage) {
+      usageStats[spec.id].totalTokens += turnUsage.totalTokens
+    }
 
     if (code !== 0 && !errorSent) {
       errorSent = true
@@ -864,6 +1049,7 @@ async function handleChat(req: IncomingMessage, res: ServerResponse) {
         agent: spec.id,
         sessionId: resolvedSessionId || undefined,
         durationMs: elapsed,
+        usage: turnUsage || undefined,
       })
     }
 
@@ -888,6 +1074,16 @@ export async function serveAiAgent(req: IncomingMessage, res: ServerResponse) {
       agents: getAgentList(),
       activeRuns,
       maxConcurrentRuns: MAX_CONCURRENT_RUNS,
+      stats: usageStats,
+    })
+    return
+  }
+
+  if (req.method === 'GET' && pathname === '/quota') {
+    const force = requestUrl.searchParams.get('refresh') === '1'
+    const result = await getAllQuotas(force)
+    sendJson(res, 200, {
+      ...result,
       stats: usageStats,
     })
     return
