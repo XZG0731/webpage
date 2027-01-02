@@ -1180,6 +1180,54 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <!-- Collapsible History Sidebar -->
+    <div v-if="sidebarOpen" class="sidebar-backdrop" @click="sidebarOpen = false" />
+    <aside class="history-sidebar" :class="{ 'is-open': sidebarOpen }" aria-label="历史会话">
+      <div class="sidebar-head">
+        <div class="sidebar-title">
+          <MessageSquare :size="15" />
+          <span>{{ activeAgent?.name ?? '历史会话' }}</span>
+        </div>
+        <button type="button" class="icon-close-btn" @click="sidebarOpen = false">
+          <X :size="15" />
+        </button>
+      </div>
+
+      <button type="button" class="sidebar-new-btn" @click="createNewSession">
+        <Plus :size="15" />
+        <span>新建对话（Ctrl+K）</span>
+      </button>
+
+      <div class="sidebar-list">
+        <div
+          v-for="s in currentAgentSessions"
+          :key="s.id"
+          class="sidebar-item"
+          :class="{ 'is-active': s.id === activeSession.id }"
+          @click="switchSession(s.id)"
+        >
+          <div class="sidebar-item__main">
+            <span class="sidebar-item__title">{{ s.title }}</span>
+            <span class="sidebar-item__meta">
+              {{ s.messages.length }} 条消息
+              <template v-if="sumSessionTokens(s).total > 0">
+                · {{ formatTokens(sumSessionTokens(s).total) }} tok
+              </template>
+              · {{ formatSessionDate(s.updatedAt) }}
+            </span>
+          </div>
+          <button
+            type="button"
+            class="sidebar-item__del"
+            title="删除此会话"
+            @click.stop="deleteSession(s.id)"
+          >
+            <Trash2 :size="13" />
+          </button>
+        </div>
+      </div>
+    </aside>
+
     <header class="agent-header">
       <div class="header-left">
         <button type="button" class="nav-btn" @click="emit('back')">
@@ -1300,8 +1348,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <div class="chat-workspace">
-      <main ref="chatScrollRef" class="chat-body">
+    <main ref="chatScrollRef" class="chat-body">
       <div v-if="activeSession.messages.length === 0" class="empty-state">
         <div class="empty-icon" :class="`icon-${activeAgentId}`">
           <img :src="agentIconMap[activeAgentId]" :alt="activeAgent?.name ?? activeAgentId" class="brand-img" />
@@ -1452,56 +1499,7 @@ onBeforeUnmount(() => {
           </div>
         </article>
       </div>
-      </main>
-
-      <Transition name="panel-slide">
-        <aside v-if="sidebarOpen" class="history-panel" aria-label="历史会话">
-          <div class="sidebar-head">
-            <div class="sidebar-title">
-              <MessageSquare :size="15" />
-              <span>{{ activeAgent?.name ?? '历史会话' }}</span>
-            </div>
-            <button type="button" class="icon-close-btn" title="收起" @click="sidebarOpen = false">
-              <X :size="15" />
-            </button>
-          </div>
-
-          <button type="button" class="sidebar-new-btn" @click="createNewSession">
-            <Plus :size="14" />
-            <span>新建对话（Ctrl+K）</span>
-          </button>
-
-          <div class="sidebar-list">
-            <div
-              v-for="s in currentAgentSessions"
-              :key="s.id"
-              class="sidebar-item"
-              :class="{ 'is-active': s.id === activeSession.id }"
-              @click="switchSession(s.id)"
-            >
-              <div class="sidebar-item__main">
-                <span class="sidebar-item__title">{{ s.title }}</span>
-                <span class="sidebar-item__meta">
-                  {{ s.messages.length }} 条消息
-                  <template v-if="sumSessionTokens(s).total > 0">
-                    · {{ formatTokens(sumSessionTokens(s).total) }} tok
-                  </template>
-                  · {{ formatSessionDate(s.updatedAt) }}
-                </span>
-              </div>
-              <button
-                type="button"
-                class="sidebar-item__del"
-                title="删除此会话"
-                @click.stop="deleteSession(s.id)"
-              >
-                <Trash2 :size="13" />
-              </button>
-            </div>
-          </div>
-        </aside>
-      </Transition>
-    </div>
+    </main>
 
     <footer class="chat-composer">
       <div class="composer-shell">
@@ -1738,41 +1736,36 @@ onBeforeUnmount(() => {
   color: rgba(186, 208, 238, 0.78);
 }
 
-/* Docked History Panel inside Chat Workspace */
-.chat-workspace {
-  position: relative;
-  z-index: 1;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  overflow: hidden;
+/* History Sidebar */
+.sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: rgba(3, 6, 14, 0.55);
+  backdrop-filter: blur(4px);
 }
 
-.history-panel {
-  width: 276px;
-  flex-shrink: 0;
-  margin: 0.9rem 1.2rem 0.9rem 0;
-  padding: 0.85rem;
-  border-radius: 16px;
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  background: rgba(10, 18, 34, 0.86);
-  backdrop-filter: blur(16px);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+.history-sidebar {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  z-index: 35;
+  width: min(300px, 84vw);
   display: flex;
   flex-direction: column;
-  gap: 0.68rem;
-  overflow: hidden;
+  gap: 0.75rem;
+  padding: 3.1rem 0.9rem 0.9rem;
+  background: rgba(8, 14, 28, 0.96);
+  border-left: 1px solid rgba(148, 163, 184, 0.18);
+  backdrop-filter: blur(18px);
+  transform: translateX(102%);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: -16px 0 40px rgba(0, 0, 0, 0.45);
 }
 
-.panel-slide-enter-active,
-.panel-slide-leave-active {
-  transition: opacity 0.18s ease, transform 0.2s ease;
-}
-
-.panel-slide-enter-from,
-.panel-slide-leave-to {
-  opacity: 0;
-  transform: translateX(18px);
+.history-sidebar.is-open {
+  transform: translateX(0);
 }
 
 .sidebar-head {
@@ -3342,16 +3335,6 @@ onBeforeUnmount(() => {
 @media (max-width: 720px) {
   .agent-header {
     padding: 2.65rem 0.8rem 0.65rem;
-  }
-
-  .history-panel {
-    position: absolute;
-    top: 0.6rem;
-    right: 0.6rem;
-    bottom: 0.6rem;
-    z-index: 12;
-    margin: 0;
-    width: min(280px, calc(100% - 1.2rem));
   }
 
   .safety-badge,
