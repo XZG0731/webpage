@@ -1248,18 +1248,6 @@ onBeforeUnmount(() => {
           <ShieldCheck :size="13" />
           <span>安全隔离</span>
         </span>
-        <span class="header-divider" aria-hidden="true" />
-        <button
-          type="button"
-          class="session-pill-btn"
-          :class="{ 'is-open': sidebarOpen }"
-          title="展开/收起历史会话"
-          @click="sidebarOpen = !sidebarOpen"
-        >
-          <PanelLeft :size="14" />
-          <span class="hide-xs">历史会话</span>
-          <span class="session-pill-count">{{ currentAgentSessions.length }}</span>
-        </button>
       </div>
 
       <div class="header-right">
@@ -1609,7 +1597,18 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="composer-toolbar__right">
-              <span class="composer-shortcut hide-xs">Enter 发送 · Shift+Enter 换行</span>
+              <span class="composer-shortcut hide-xs">Enter 发送</span>
+              <button
+                type="button"
+                class="session-pill-btn"
+                :class="{ 'is-open': sidebarOpen }"
+                title="展开/收起历史会话"
+                @click="sidebarOpen = !sidebarOpen"
+              >
+                <PanelLeft :size="14" />
+                <span>历史会话</span>
+                <span class="session-pill-count">{{ currentAgentSessions.length }}</span>
+              </button>
               <button
                 v-if="isStreaming"
                 type="button"
@@ -1920,17 +1919,18 @@ onBeforeUnmount(() => {
 .session-pill-btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.42rem;
-  padding: 0.38rem 0.56rem 0.38rem 0.72rem;
-  border-radius: 999px;
+  gap: 0.36rem;
+  height: 32px;
+  padding: 0 0.48rem 0 0.62rem;
+  border-radius: 9px;
   border: 1px solid var(--accent-border);
   background: linear-gradient(135deg, rgba(15, 23, 42, 0.85), var(--accent-soft));
   color: #f1f5f9;
   font: inherit;
-  font-size: 0.79rem;
+  font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
+  flex-shrink: 0;
   transition: transform 0.15s ease, box-shadow 0.18s ease, filter 0.16s ease;
 }
 
@@ -1938,20 +1938,20 @@ onBeforeUnmount(() => {
 .session-pill-btn.is-open {
   transform: translateY(-1px);
   filter: brightness(1.1);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32), 0 0 0 1px var(--accent-soft);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), 0 0 0 1px var(--accent-soft);
 }
 
 .session-pill-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 0.36rem;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 0.32rem;
   border-radius: 999px;
   background: var(--accent);
   color: #050914;
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
